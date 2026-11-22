@@ -10,6 +10,7 @@
 // - The "Lately I've been working on…" line, from GitHub's public API. The
 //   build writes a copy, which this refreshes; it mirrors `nowLine` in
 //   Site/Pages.lean and Site/GitHub.lean, so both look alike.
+// - On phones: the menu's "index" panel, and margin notes opened by a tap.
 // - Code blocks: a copy button on each.
 // - Contents: the section you're reading, marked in the column on the right.
 // - Plates: the scan behind each print's dither, fetched when it's pointed
@@ -24,6 +25,9 @@
   "use strict";
 
   const script = document.currentScript;
+  // for the stylesheet: what only works with JavaScript (the phone menu,
+  // tap-to-open margin notes)
+  document.documentElement.classList.add("js");
 
   /** An element with attributes and children (strings become text). */
   const el = (tag, attrs = {}, ...children) => {
@@ -451,6 +455,44 @@
     }
   };
 
+  // ------------------------------------------------------------ phone menu
+
+  // On phones the menu is a bar: "index" opens a panel with the page's
+  // contents (a copy of the contents column, which phones don't show) and
+  // every entry. Choosing a link, the button again, or Esc closes it.
+  const startMenu = () => {
+    const menu = document.querySelector(".menu");
+    const toggle = menu?.querySelector(".menu-toggle");
+    const panel = document.getElementById("menu-panel");
+    if (!menu || !toggle || !panel) return;
+    menu.classList.add("collapsible");
+    const contents = document.querySelector(".contents ol");
+    if (contents) {
+      panel.prepend(el("div", { class: "menu-contents" },
+        el("p", { class: "label" }, "contents:"), contents.cloneNode(true)));
+    }
+    const set = (open) => {
+      menu.classList.toggle("open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.textContent = open ? "close" : "index";
+    };
+    toggle.addEventListener("click", () => set(!menu.classList.contains("open")));
+    panel.addEventListener("click", (e) => { if (e.target.closest("a")) set(false); });
+    addEventListener("keydown", (e) => { if (e.key === "Escape" && menu.classList.contains("open")) { set(false); toggle.focus(); } });
+  };
+
+  // ---------------------------------------------------------- margin notes
+
+  // On phones a margin note is just its number until tapped (see `.js
+  // .note-anchor` in style.css); tapping again closes it.
+  const startNotes = () => {
+    for (const anchor of document.querySelectorAll(".note-anchor")) {
+      anchor.querySelector(".note-ref")?.addEventListener("click", () => anchor.classList.toggle("open"));
+    }
+  };
+
+  startMenu();
+  startNotes();
   startCodeCopy();
   startContents();
   startPlates();

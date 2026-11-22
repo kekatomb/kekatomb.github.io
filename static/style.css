@@ -365,10 +365,6 @@ a { color: inherit; text-decoration: none; }
 .post-body > :is(ul, ol, blockquote) { clear: left; }
 .post-body > .footnotes, .comments, .block + .block { clear: both; }
 
-/* on narrow screens there's no room beside it: the plate goes above the
-   text, at its own size */
-@media (max-width: 600px) {
-  .plate { float: none; margin: 0 0 1.275em; }
 }
 
 /* ------------------------------------------------------------- buttons */
@@ -763,25 +759,115 @@ html { scroll-behavior: smooth; }
 
 /* ------------------------------------------------------------- phones */
 
-@media (max-width: 767px) {
-  :root { --menu-width: 140px; --content-left: 150px; }
-  .content { padding-right: 15px; }
+/* Geist Mono Regular: on phones the text is set in Light, so bold needs
+   the next weight up (only fetched there, and only when used) */
+@font-face {
+  font-family: "font3";
+  src: url("/fonts/GeistMono-Regular.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
 }
 
-@media (max-width: 480px) {
-  /* the menu goes on top, and scrolls with the page */
+.menu-toggle, .menu-contents { display: none; }
+
+/* Phones and narrow tablets: the menu becomes a bar at the top that stays
+   put, with the name and an "index" button. The button (site.js) opens a
+   panel with the page's contents and every entry; without JavaScript the
+   panel just shows. The text is larger and a weight heavier, taps are
+   finger-sized, plates use the screen's width, and margin notes open when
+   their number is tapped instead of breaking up the sentence. */
+@media (max-width: 767px) {
+  :root { --content-left: 0px; --shift: 0px; }
+  body { font-size: 14.5px; }
   .container { flex-direction: column; }
+
   .menu {
     position: static;
-    height: auto;
+    z-index: 1000;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     width: 100%;
-    padding: 15px 15px 0 25px;
+    height: auto;
+    overflow: visible;
+    padding: 10px 16px;
+    background: var(--page);
+    border-bottom: 1px dashed #ccc;
+    /* a quick fade in, not the page's slow arrival */
+    animation: rise .18s var(--ease-out) both;
   }
+  /* the bar stays at the top only when its panel can close (with
+     JavaScript); otherwise the whole menu would ride along */
+  .js .menu { position: sticky; top: 0; }
+  .menu > .logo { align-self: center; padding: 6px 0; }
+  .menu-toggle {
+    display: block;
+    min-width: 64px;
+    height: 36px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 3px;
+    background: var(--pill);
+    color: var(--ink);
+    font: inherit;
+    text-transform: lowercase;
+    cursor: pointer;
+  }
+  .menu.open .menu-toggle { background: var(--ink); color: #fff; }
+  .menu-panel { flex-basis: 100%; }
+  .menu.collapsible .menu-panel { display: none; }
+  /* open, it lies over the page below the bar (taking no room, so the
+     page doesn't move when it closes) */
+  .menu.collapsible.open .menu-panel {
+    display: block;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: calc(100dvh - 60px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: .6em 16px 1em;
+    background: var(--page);
+    border-bottom: 1px dashed #ccc;
+  }
+  .menu-contents { display: block; margin: .6em 0 1.275em; }
+  .menu-contents ol { margin: 0; padding: 0; list-style: none; }
+  .menu-contents .label { margin-bottom: .3em; }
+  .menu-contents .item { grid-template-columns: 4ch 1fr; }
+  .menu-contents .item.d1 .item-title { padding-left: 2ch; }
+  /* finger-sized entries */
+  .menu .item { padding-top: 13px; padding-bottom: 13px; }
+  .menu-year:not(:first-child) { margin-top: .9em; }
+
   .content {
     margin: 0;
     width: 100%;
-    padding: 2.55em 15px 100px 25px;
+    max-width: none;
+    padding: 24px 16px 80px;
+    font-family: "font2", monospace;
   }
+  .content :is(.bold, strong, b, h1, h2, h3, h4, h5, h6), .item.selected { font-family: "font3", monospace; }
+  :is(h2, h3, h4, .block, .footnotes, .comments)[id] { scroll-margin-top: 70px; }
+
+  .plate { float: none; width: 100%; max-width: 100%; margin: 0 0 1.5em; }
+
+  /* margin notes: just the number, until it's tapped (the note stays in
+     the page for screen readers) */
+  .js .note-ref { padding: 6px 4px; margin: -6px -2px; cursor: pointer; }
+  .js .note-anchor:not(.open) .sidenote {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .js .note-anchor.open .note-ref::after { color: #fff; background: var(--accent); }
+  .js .note-anchor.open .sidenote { color: var(--ink); }
+
+  .code-copy { height: 28px; line-height: 28px; padding: 0 10px; }
 }
 
 /* ---------------------------------------------------------- arrival */

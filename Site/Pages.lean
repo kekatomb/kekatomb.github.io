@@ -148,7 +148,9 @@ def toggles (key : String) (panels : List (String × List Html)) (leading : List
         (el "p" [("class", "label toggle-label")] [txt s!"{l}:"] :: b)) ]
 
 /-- The menu, for the page at `here`: the site's name, then every entry by
-year, as `MM title`; the one at `here` is selected. -/
+year, as `MM title`; the one at `here` is selected. On phones it's a bar
+with the name and an "index" button, which opens the entries (and the
+page's contents) as a panel. -/
 def menu (ctx : Ctx) (here : String) : Html :=
   let item (p : Post) : Html :=
     let href := postUrl p
@@ -170,9 +172,15 @@ def menu (ctx : Ctx) (here : String) : Html :=
     el "a" ([("href", "/"), ("class", "logo"), ("aria-label", siteName)] ++
       (if here == "/" then [("aria-current", "page")] else []))
       (siteName.toList.map fun c => el "span" [("class", "ch"), ("aria-hidden", "true")] [txt c.toString]),
-    el "div" [("class", "zero"), ("aria-hidden", "true")] [],
-    el "div" [("class", "timeline-menu")] <| years.flatMap fun (y, ps) =>
-      el "div" [("class", "menu-year")] [txt (toString y)] :: ps.map item
+    -- on phones the menu is a bar: the name, and this button, which opens
+    -- the panel below (site.js; without it, the panel just shows)
+    el "button" [("type", "button"), ("class", "menu-toggle script-only"), ("aria-controls", "menu-panel"),
+      ("aria-expanded", "false")] [txt "index"],
+    el "div" [("class", "menu-panel"), ("id", "menu-panel")] [
+      el "div" [("class", "zero"), ("aria-hidden", "true")] [],
+      el "div" [("class", "timeline-menu")] <| years.flatMap fun (y, ps) =>
+        el "div" [("class", "menu-year")] [txt (toString y)] :: ps.map item
+    ]
   ]
 
 /-- A status, in place of something that can't be shown: a pixel-art icon
