@@ -3,30 +3,25 @@ import Site.Post
 import Site.Markdown.ToHtml
 import Site.LastFm
 import Site.GitHub
-import Site.Domo
+import Site.Pixel
+import Site.Art
 
 /-! # Page templates
 
-Every page has two panes:
+Every page has the same two parts:
 
-* **Left** (always visible), in two parts, like the column beside a post on
-  an old forum:
-  1. the head (`.pane-head`): the owner's profile, as a forum's "postbit":
-     their name, Domo as the avatar, how many posts, and buttons for their
-     other profiles;
-  2. the lists (`.pane-lists`): the site's navigation, a well with Home,
-     each collection and the guestbook. The collection you're in unfolds to
-     list its entries with their dates (the current page is marked). Below
-     it, a search box (filled in by `site.js`) and a wall of 88×31 buttons.
-  On phones the profile goes above the page and the lists below it.
-* **Right**: breadcrumbs (on every page but home), then the page's own
-  content. They overlap the navigation, but sit where the eye already is,
-  for going up a level.
-  The home page's is a board of widgets (see `home`).
+* **The menu** (`.menu`, fixed on the left): the site's name in Geist Pixel
+  (linking home), a blank line, then every entry of every collection as a
+  timeline, grouped by year, newest first, each as `MM title` in two
+  columns. The page you're on is marked
+  with a `>` (see `.item` in style.css).
+* **The content** (`.content`, on the right): the page itself, in small
+  lowercase monospace, with labels (`about:`) in grey.
 
-Every page loads the site's own script, `static/site.js`, last: Domo's
-dialogue, everywhere, and the live parts of the home page (recently played,
-and the time in Who's online).
+
+Every page loads the site's own script, `static/site.js`, last: the live
+parts of the home page (recently played and the "now" line) and the
+comments' loading state.
 
 Styling lives in `static/style.css`. -/
 
@@ -35,15 +30,9 @@ open Site Html
 
 def siteName : String := "lindg.re"
 
-/-- The owner's name, at the top of the profile in the left pane, and the
-line under it, in lighter text. -/
-def ownerName : String := "lindgren"
-def ownerNote : String := "Don't bet your life on it."
-
-/-- The owner's time zone: for the clock on the home page, and for Domo, who
-sleeps when it's night there. `site.js` reads it from the script tag. -/
-def ownerTimeZone : String := "Europe/Stockholm"
-
+/-- What the site is, for search engines and link previews; a post gives
+its summary instead, when it has one. -/
+def siteDescription : String := "lindgren's personal site: writing, projects and what I'm listening to."
 
 def postUrl (p : Post) : String := s!"/{p.kind}/{p.slug}/"
 
@@ -56,23 +45,51 @@ structure Collection where
   dir : String
   /-- Shown when the collection is empty. -/
   empty : String
-  /-- What it holds, under its name on the home page's board. -/
-  blurb : String := ""
   entries : List Post := []
 
 def blog : Collection :=
-  { key := "blog", title := "Blog", dir := "posts", empty := "No posts yet.",
-    blurb := "Personal thoughts." }
+  { key := "blog", title := "blog", dir := "posts", empty := "no posts yet." }
 def articles : Collection :=
-  { key := "articles", title := "Articles", dir := "articles", empty := "No articles yet.",
-    blurb := "Engineering and research write-ups." }
+  { key := "articles", title := "articles", dir := "articles", empty := "no articles yet." }
 
 /-- Site-wide data every page needs: the collections, with their entries. -/
 structure Ctx where
   blog : Collection := Pages.blog
   articles : Collection := Pages.articles
+  /-- The plates (see `Site/Art.lean`). -/
+  art : List Art := []
 
 def Ctx.collections (ctx : Ctx) : List Collection := [ctx.blog, ctx.articles]
+
+/-- Every entry of every collection, newest first (ties by slug). -/
+def Ctx.timeline (ctx : Ctx) : List Post :=
+  (ctx.collections.flatMap (·.entries)).mergeSort fun a b =>
+    a.date.key > b.date.key || (a.date.key == b.date.key && a.slug ≤ b.slug)
+
+/-- An entry's catalogue number: its place in its collection, oldest first
+(ties by slug), from 1. Each collection is its own series (see `series`).
+Backdating an entry renumbers the ones after it. -/
+def Ctx.catalogueNo (ctx : Ctx) (p : Post) : Nat :=
+  let oldestFirst := ctx.timeline.reverse.filter (·.kind == p.kind)
+  (oldestFirst.findIdx? fun q => q.slug == p.slug).map (· + 1) |>.getD 0
+
+/-- A collection's catalogue series: the blog's posts are a log (informal),
+the articles documents (formal). -/
+def series (kind : String) : String := if kind == "articles" then "DOC" else "LOG"
+
+/-- A catalogue number as shown: three digits, `001`. -/
+def pad3 (n : Nat) : String :=
+  if n < 10 then s!"00{n}" else if n < 100 then s!"0{n}" else toString n
+
+/-- An entry's catalogue number in full: `LOG–001` or `DOC–001` (shown in
+capitals). -/
+def Ctx.catno (ctx : Ctx) (p : Post) : Html :=
+  el "span" [("class", "catno")] [txt s!"{series p.kind}–{pad3 (ctx.catalogueNo p)}"]
+
+/-- About how long an entry takes to read, at 200 words a minute: `4 min`. -/
+def readingTime (p : Post) : String :=
+  let words := ((Markdown.searchText p.body).splitOn " ").filter (!·.isEmpty) |>.length
+  s!"{max 1 ((words + 100) / 200)} min read"
 
 /-- Something the build fetches from elsewhere (GitHub): not asked for (no
 key to ask with), fetched, or failed. A part of the page that's skipped is
@@ -88,91 +105,99 @@ def Fetched.ofExcept {ε α : Type} : Except ε α → Fetched α
   | .ok a => .ok a
   | .error _ => .failed
 
-/-- The pixel Domo in the top-left: his frames stacked, for the stylesheet to
-switch between (see `Site/Domo.lean` and `.domo` in style.css). Only the first
-frame carries alt text, so screen readers announce him once.
-
-`line` is what he says when the page loads, in a speech bubble; the "zzz" is
-for when he falls asleep. Both are hidden from screen readers. With
-JavaScript, `site.js` takes him over: what he says, when he sleeps, and the
-frames where his eyes follow the pointer (`right`, `down`, `downright`). -/
-def domo (line : Option String) : Html :=
-  let frames := (Domo.frames.map (·.1)).map fun name =>
-    el "img" [("src", s!"/img/domo-{name}.svg"), ("class", name),
-      ("alt", if name == "open" then "lindgren" else ""), ("width", "36"), ("height", "42")]
-  let speech := match line with
-    | some l => [el "span" [("class", "speech"), ("aria-hidden", "true")] [txt l]]
-    | none => []
-  el "span" [("class", "domo")] <|
-    frames ++ speech ++ [el "span" [("class", "zzz"), ("aria-hidden", "true")] [txt "zzz"]]
-
-/-- The owner's other profiles, as `(label, href, icon)`: buttons in the
-profile. The icon is a dark SVG in `static/icons/`, beside the label. -/
-def socialLinks : List (String × String × String) :=
-  [ ("GitHub", "https://github.com/kekatomb", "/icons/github-dark.svg")
-  , ("LinkedIn", "https://www.linkedin.com/in/philip-lindgren/", "/icons/linkedin-dark.svg") ]
-
-/-- A link in the navigation; the page we're on (`here`) is marked as current. -/
-def sitemapLink (here label href : String) : Html :=
-  if href == here then
-    el "a" [("href", href), ("class", "current"), ("aria-current", "page")] [txt label]
-  else link href [txt label]
+def pad2 (n : Nat) : String := if n < 10 then s!"0{n}" else toString n
 
 def dateTag (d : Date) : Html :=
   el "time" [("datetime", d.iso)] [txt d.long]
 
-/-- The owner's profile, as the column beside a post on an old forum (its
-"postbit"): their name with a line under it, Domo as the avatar, how many
-posts they've written, and buttons for their other profiles. `line` is what
-Domo says on this page. -/
-def profile (ctx : Ctx) (line : Option String) : Html :=
-  let posts := (ctx.collections.map (·.entries.length)).foldl (· + ·) 0
-  el "section" [("class", "profile"), ("aria-label", "About the owner")] [
-    el "p" [("class", "profile-name")] [el "strong" [] [txt ownerName], el "br",
-      el "span" [("class", "note")] [txt ownerNote]],
-    el "p" [("class", "profile-avatar")] [domo line],
-    el "p" [("class", "note")] [txt s!"Posts: {posts}"],
-    el "ul" [("class", "profile-links")] <| socialLinks.map fun (label, href, icon) =>
-      el "li" [] [
-        el "a" [("href", href), ("title", label), ("class", "button icon-button")] [
-          el "img" [("src", icon), ("alt", label), ("width", "14"), ("height", "14")]
-        ]
-      ]
+/-- A date as a code after a title, e.g. `/1126` for November 2026. -/
+def dateCode (d : Date) : Html :=
+  el "time" [("datetime", d.iso), ("class", "gray"), ("title", d.long)]
+    [txt s!"/{pad2 d.month}{pad2 (d.year % 100)}"]
+
+/-- A grey label above a block, e.g. `about:`. -/
+def label (s : String) : Html := el "p" [("class", "label")] [txt s!"{s}:"]
+
+/-! ## Buttons
+
+The site's two buttons (see "buttons" in style.css): a solid one that goes somewhere, and toggles that open a panel
+under their row. Put them in a `buttonRow`. -/
+
+/-- A solid button: a light grey pill with grey
+text, black when pointed at, with a slow shine across it. `variant` adds a
+colour (`olive`). -/
+def button (label href : String) (variant : Option String := none) : Html :=
+  el "a" [("href", href), ("class", "button" ++ (variant.map (" " ++ ·)).getD "")] [txt label]
+
+/-- A row of buttons, 6px apart. -/
+def buttonRow (buttons : List Html) : Html := el "div" [("class", "button-row")] buttons
+
+/-- Toggles: after `leading` buttons in the row,
+one toggle per panel, as `(label, body)`, and the panels under the row. A
+toggle opens its panel and closes the row's others; it's black while open.
+`key` makes the panels' ids (`<key>-<n>`). Without JavaScript there's
+nothing to toggle with: the toggles are hidden and every panel shows, each
+under its label. -/
+def toggles (key : String) (panels : List (String × List Html)) (leading : List Html := []) : List Html :=
+  let ids := panels.zipIdx.map fun ((l, b), i) => (s!"{key}-{i + 1}", l, b)
+  [ buttonRow (leading ++ ids.map fun (id, l, _) =>
+      el "button" [("type", "button"), ("class", "toggle script-only"), ("aria-expanded", "false"),
+        ("aria-controls", id)] [txt l]),
+    el "div" [("class", "toggle-panels")] (ids.map fun (id, l, b) =>
+      el "section" [("class", "toggle-panel"), ("id", id), ("aria-label", l)]
+        (el "p" [("class", "label toggle-label")] [txt s!"{l}:"] :: b)) ]
+
+/-- The menu, for the page at `here`: the site's name, then every entry by
+year, as `MM title`; the one at `here` is selected. -/
+def menu (ctx : Ctx) (here : String) : Html :=
+  let item (p : Post) : Html :=
+    let href := postUrl p
+    let attrs := [("href", href)] ++
+      (if href == here then [("class", "item selected"), ("aria-current", "page")]
+       else [("class", "item")])
+    el "a" attrs [el "span" [("class", "item-month")] [txt (pad2 p.date.month)],
+      el "span" [("class", "item-title")] [txt p.title],
+      -- the series' first letter and the number: L001, D001
+      el "span" [("class", "item-no")] [txt s!"{(series p.kind).take 1}{pad3 (ctx.catalogueNo p)}"]]
+  let years := ctx.timeline.foldr (init := ([] : List (Nat × List Post))) fun p acc =>
+    match acc with
+    | (y, ps) :: rest => if y == p.date.year then (y, p :: ps) :: rest else (p.date.year, [p]) :: acc
+    | [] => [(p.date.year, [p])]
+  el "nav" [("class", "menu"), ("aria-label", "Site")] [
+    -- the name in Geist Pixel, a span per letter for the wave (see
+    -- `.logo` in style.css and `startWordmark` in site.js); screen readers
+    -- get it whole
+    el "a" ([("href", "/"), ("class", "logo"), ("aria-label", siteName)] ++
+      (if here == "/" then [("aria-current", "page")] else []))
+      (siteName.toList.map fun c => el "span" [("class", "ch"), ("aria-hidden", "true")] [txt c.toString]),
+    el "div" [("class", "zero"), ("aria-hidden", "true")] [],
+    el "div" [("class", "timeline-menu")] <| years.flatMap fun (y, ps) =>
+      el "div" [("class", "menu-year")] [txt (toString y)] :: ps.map item
   ]
 
-/-- The site's navigation, for the page at `here`: Home, each collection,
-then the guestbook. The collection `here` is in unfolds to list every entry,
-newest first, with its date; the others stay folded (on the home page, all
-of them: its board lists them). -/
-def siteNav (ctx : Ctx) (here : String) : Html :=
-  let entries (c : Collection) : List Html :=
-    if !here.startsWith s!"/{c.key}/" then [] else [
-      if c.entries.isEmpty then el "p" [("class", "note site-nav-entries")] [txt c.empty]
-      else el "ul" [("class", "site-nav-entries")] <| c.entries.map fun p =>
-        el "li" [] [sitemapLink here p.title (postUrl p), el "br",
-          el "span" [("class", "note")] [dateTag p.date]]
-    ]
-  el "nav" [("class", "site-nav"), ("aria-label", "Site")] [
-    el "div" [("class", "site-nav-bar")] [txt "Navigation"],
-    el "ul" [] <|
-      el "li" [] [sitemapLink here "Home" "/"] ::
-      ctx.collections.map (fun c =>
-        el "li" [] ([sitemapLink here c.title s!"/{c.key}/"] ++ entries c)) ++
-      [el "li" [] [sitemapLink here "Guestbook" "/guestbook/"]]
-  ]
-
-/-- A status: Domo as a small pixel icon (see `Domo.statusIcons`) beside a
-message, in place of something that can't be shown (yet). `kind` is
-`loading` (it's on its way), `failed` (it didn't load) or `noscript` (it
-needs JavaScript, which is off).
-`site.js` builds the same markup (its `status`) for what fails in the
-browser. -/
+/-- A status, in place of something that can't be shown: a pixel-art icon
+(see `Site/Pixel.lean`) beside a grey line. `kind` is `failed` (it didn't
+load: a cracked padlock) or `noscript` (it needs JavaScript, which is off: a
+closed one). `site.js` builds the same markup (its `status`) for what fails
+in the browser. What's still on its way gets a `skeleton` instead. -/
 def status (kind : String) (message : String) : Html :=
+  let s := 12 * Pixel.statusScale
   el "div" [("class", s!"status status-{kind}")] [
     el "img" [("src", s!"/img/status-{kind}.svg"), ("alt", ""),
-      ("width", toString (12 * Domo.statusScale)), ("height", toString (14 * Domo.statusScale))],
+      ("width", toString s), ("height", toString s)],
     el "p" [] [txt message]
   ]
+
+/-- A skeleton, for what's on its way: lines of `░`, `widths` characters
+long, with a darker wave running through them (see `.shimmer` in
+style.css). Hidden from screen readers; give it a `label` to say what's
+loading instead, which only they get. Only shown with JavaScript, which is
+what fills it in. -/
+def skeleton (widths : List Nat) (label : Option String := none) (cls : String := "") : Html :=
+  el "div" [("class", "skeleton script-only" ++ (if cls.isEmpty then "" else s!" {cls}"))] <|
+    (label.toList.map fun l => el "span" [("class", "sr-only")] [txt l]) ++
+    [el "div" [("aria-hidden", "true")] <| widths.map fun n =>
+      el "span" [("class", "shimmer")] [txt (String.ofList (List.replicate n '░'))]]
 
 /-- A status for when JavaScript is off, which only then shows (it's in a
 `<noscript>`). Put it beside what needs JavaScript, and give that the class
@@ -180,68 +205,59 @@ def status (kind : String) (message : String) : Html :=
 def noscriptStatus (message : String) : Html :=
   el "noscript" [] [status "noscript" message]
 
-/-- A small well in the left pane, under the navigation: a bar above a body. -/
-def sideWell (key title : String) (body : List Html) (hidden := false) : Html :=
-  el "section" ([("class", s!"side-well {key}"), ("aria-label", title)] ++
-      (if hidden then [("hidden", "")] else [])) [
-    el "div" [("class", "side-well-bar")] [txt title],
-    el "div" [("class", "side-well-body")] body
+/-- A plate: a piece of art (see `Site/Art.lean`), shown as a 1-bit dither
+with its credit under it, set beside the text it opens, as a newspaper sets
+a picture (see `.plate` in style.css). Pointing at it brings in the scan
+over it: `site.js` fetches the scan (`Art.scanUrl`, the dither's
+address without `-dither`, as a `.jpg`) only then, so nobody downloads it
+just to look past it. The dither carries the alt text. It links to the museum's page for it. Its size
+is set, so nothing moves as it loads. -/
+def plate (a : Art) : Html :=
+  el "figure" [("class", "plate")] [
+    el "a" [("class", "plate-frame"), ("href", a.source)] [
+      -- a page's one plate is its largest picture: fetched first
+      el "img" [("class", "plate-dither"), ("src", a.ditherUrl), ("alt", a.alt),
+        ("width", toString a.width), ("height", toString a.height), ("fetchpriority", "high")]
+    ],
+    el "figcaption" [("class", "plate-credit")] [txt a.credit]
   ]
 
-/-- Search. The build writes a stand-in for the box, its size, so nothing
-moves when `site.js` puts the real one in its place; it then searches
-`/search.json` (see `searchIndex`) as you type. Without JavaScript there's
-nothing to search with, so a status says so instead. -/
-def searchWidget : Html := sideWell "search" "Search" [
-    el "div" [("class", "search-box script-only"), ("aria-hidden", "true")] [
-      el "span" [("class", "search-stand-in")] [txt "Search posts…"]],
-    noscriptStatus "Turn on JavaScript to search the posts."
+/-- A post's plate: the one its `art:` line names, or one picked from the
+pool by its slug, so it keeps it. (`Main.lean` checks `art:` lines name a
+piece that exists.) -/
+def Ctx.plateFor (ctx : Ctx) (p : Post) : Option Art :=
+  match p.art with
+  | some s => Art.find? ctx.art s
+  | none => Art.pick ctx.art p.slug
+
+/-- The piece for the page for a missing address. -/
+def notFoundArt : String := "goya-sleep-of-reason"
+
+/-- An entry in a page's contents: its label, the id it jumps to, and how
+deep it is (0 for a section, 1 for one inside it). -/
+abbrev ContentsEntry := String × String × Nat
+
+/-- The page's contents: a column on the right, mirroring the menu, each
+section numbered `01`, `02`… and linking to it. `site.js` marks the one
+you're reading as you scroll. Only on wide screens; nothing when there's
+nothing to list. -/
+def contents (entries : List ContentsEntry) : List Html :=
+  if entries.isEmpty then [] else [
+    el "nav" [("class", "contents"), ("aria-label", "On this page")] [
+      el "p" [("class", "label")] [txt "contents:"],
+      el "ol" [] <| entries.zipIdx.map fun ((l, id, depth), i) =>
+        el "li" [] [el "a" [("href", s!"#{id}"), ("class", s!"item d{depth}")] [
+          el "span" [("class", "item-month")] [txt (pad2 (i + 1))],
+          el "span" [("class", "item-title")] [txt l]]]
+    ]
   ]
 
-/-- Buttons for the links wall, as `(label, href, image)`: 88×31 images, the
-way personal sites linked to each other. This site's own comes first, for
-others to copy (`Domo.button`, written to `/img/button-lindgre.svg`). Put
-other sites' buttons in `static/buttons/` and list them here. -/
-def linkButtons : List (String × String × String) :=
-  [ (s!"{siteName}: link here with this button", "/", "/img/button-lindgre.svg") ]
-
-/-- The links wall: each button as an 88×31 image link. -/
-def linksWidget : Html :=
-  sideWell "links" "Links" [
-    el "ul" [] <| linkButtons.map fun (label, href, img) =>
-      el "li" [] [el "a" [("href", href), ("title", label)] [
-        el "img" [("src", img), ("alt", label), ("width", "88"), ("height", "31")]
-      ]]
-  ]
-
-/-- The left pane, for the page at `here`. `line` is what Domo says there. -/
-def leftPane (ctx : Ctx) (here : String) (line : Option String) : Html :=
-  el "aside" [("class", "pane-left")] [
-    el "div" [("class", "pane-head")] [profile ctx line],
-    el "div" [("class", "pane-lists")] [siteNav ctx here, searchWidget, linksWidget]
-  ]
-
-/-- Breadcrumbs above the page: the site's name (linking home), then each
-step of `trail` as `(label, href)`. The last step is the page itself and is
-not a link. Nothing on the home page (an empty trail). -/
-def breadcrumbs (trail : List (String × Option String)) : List Html :=
-  if trail.isEmpty then [] else
-  let step : String × Option String → Html
-    | (label, some href) => el "li" [] [link href [txt label]]
-    | (label, none) => el "li" [] [el "span" [] [txt label]]
-  [el "nav" [("class", "breadcrumbs"), ("aria-label", "Breadcrumbs")] [
-    el "ol" [] (step (siteName, some "/") :: trail.map step)
-  ]]
-
-/-- The full HTML document for the page at path `here`: the left pane, then
-`body` in the right pane under the breadcrumbs for `trail`, then `side` (the
-table of contents, if any) in a third column, then the site's script, with
-`scriptData` (and the owner's time zone) as its settings. `line` is what Domo
-says on this page, if anything. -/
+/-- The full HTML document for the page at path `here`: the menu, then
+`body` as the content, then the site's script, with
+`scriptData` as its settings. -/
 def layout (ctx : Ctx) (here : String) (pageTitle : Option String)
-    (body : List Html) (line : Option String := none) (side : List Html := [])
-    (trail : List (String × Option String) := [])
-    (scriptData : List (String × String) := []) : String :=
+    (body : List Html) (scriptData : List (String × String) := [])
+    (description : String := siteDescription) (toc : List ContentsEntry := []) : String :=
   let t := match pageTitle with
     | some pt => s!"{pt} — {siteName}"
     | none => siteName
@@ -250,57 +266,46 @@ def layout (ctx : Ctx) (here : String) (pageTitle : Option String)
       el "meta" [("charset", "utf-8")],
       el "meta" [("name", "viewport"), ("content", "width=device-width, initial-scale=1")],
       el "title" [] [txt t],
+      el "meta" [("name", "description"), ("content", description)],
+      el "link" [("rel", "icon"), ("href", "/favicon.svg"), ("type", "image/svg+xml")],
+      el "link" [("rel", "preload"), ("href", "/fonts/GeistMono-Thin.woff2"), ("as", "font"),
+        ("type", "font/woff2"), ("crossorigin", "")],
+      el "link" [("rel", "preload"), ("href", "/fonts/GeistPixel-Square.woff2"), ("as", "font"),
+        ("type", "font/woff2"), ("crossorigin", "")],
       el "link" [("rel", "stylesheet"), ("href", "/style.css")]
     ],
     el "body" [] ([
-      leftPane ctx here line,
-      el "main" [("class", "pane-right")] (breadcrumbs trail ++ body)
-    ] ++ side ++ [.script "/site.js" (scriptData ++ [("data-owner-tz", ownerTimeZone)])])
+      el "div" [("class", "container")] [
+        menu ctx here,
+        el "main" [("class", "content")] body
+      ]] ++ contents toc ++ [
+      .script "/site.js" scriptData
+    ])
   ]
 
-/-- A collection's entries as a forum's thread list: a header row naming the
-columns, then one row per entry with its title and summary beside its date. -/
-def postList (c : Collection) : Html :=
-  el "div" [("class", "threads")] [
-    el "div" [("class", "threads-head"), ("aria-hidden", "true")] [
-      el "span" [] [txt "Title"], el "span" [] [txt "Date"]
-    ],
-    if c.entries.isEmpty then el "p" [("class", "note")] [txt c.empty]
-    else el "ul" [] <| c.entries.map fun p =>
-      let summary := match p.summary with
-        | some s => [el "br", el "span" [("class", "note")] [txt s]]
-        | none => []
-      el "li" [] [
-        el "div" [] ([link (postUrl p) [txt p.title]] ++ summary),
-        el "span" [("class", "note")] [dateTag p.date]
-      ]
-  ]
+/-- Entries as lines: `LG–001 MM.DD.YY title`, with the summary under it
+in grey. -/
+def postList (ctx : Ctx) (empty : String) (posts : List Post) : Html :=
+  if posts.isEmpty then el "p" [("class", "gray")] [txt empty]
+  else el "ul" [("class", "lines")] <| posts.map fun p =>
+    let summary := match p.summary with
+      | some s => [el "br", el "span" [("class", "gray")] [txt s]]
+      | none => []
+    el "li" [] ([
+      ctx.catno p, txt " ",
+      el "time" [("datetime", p.date.iso), ("class", "gray")]
+        [txt s!"{pad2 p.date.month}.{pad2 p.date.day}.{pad2 (p.date.year % 100)}"],
+      txt " ", link (postUrl p) [txt p.title]] ++ summary)
 
-/-- An image with the site's two-tone edge (see `.bordered` in style.css). Pass
-the image's pixel size when known, so the page doesn't jump as it loads. -/
-def borderedImage (src alt : String) (size : Option (Nat × Nat) := none) : Html :=
-  let dims := match size with
-    | some (w, h) => [("width", toString w), ("height", toString h)]
-    | none => []
-  el "p" [] [el "span" [("class", "bordered")] [el "img" ([("src", src), ("alt", alt)] ++ dims)]]
+/-! ## Home
 
-/-! ## Home: a board of widgets
+The home page: `about:` and the intro, then the rest in
+blocks, each under a grey label. -/
 
-The home page is a board of widgets, like an old forum's front page. Each
-is a light well headed by a silver bar, in the forum's look. They sit in two
-columns, the main one and a narrow side one, and on narrow screens in one,
-interleaved (see `.widgets` in style.css). -/
-
-/-- A widget: a bar above a body. `key` names it (class `w-<key>`), which
-places it on the board. A hidden one is for `site.js` to fill in and show. -/
-def widget (key : String) (bar body : List Html) (hidden := false)
-    (label : Option String := none) (extra : String := "") : Html :=
-  let cls := s!"widget w-{key}" ++ (if extra.isEmpty then "" else s!" {extra}")
-  el "section" ([("class", cls)] ++ label.toList.map (("aria-label", ·)) ++
-      (if hidden then [("hidden", "")] else [])) [
-    el "div" [("class", "widget-bar")] bar,
-    el "div" [("class", "widget-body")] body
-  ]
+/-- A block: a grey label, then its body. `key` names it (class
+`b-<key>`). -/
+def block (key title : String) (body : List Html) : Html :=
+  el "section" [("class", s!"block b-{key}"), ("id", key), ("aria-label", title)] (label title :: body)
 
 /-- The "now" line: plain text naming the most recently updated projects and
 solutions (at most three of each), e.g. "Lately I've been working on this
@@ -319,147 +324,93 @@ def nowLine (recent : List GitHub.Repo) : List Html :=
       [txt ", and writing up solutions to "] ++ names solutions
   if sentence.isEmpty then [] else [el "p" [("class", "now")] (sentence ++ [txt "."])]
 
-/-- The welcome: the intro and the "now" line, as the board's sticky post. -/
-def welcomeWidget (intro : List Markdown.Block) (recent : List GitHub.Repo) : Html :=
-  widget "welcome" [el "span" [("class", "sticky")] [txt "Sticky:"], txt " Welcome"] [
-    el "section" [("class", "intro")] (Markdown.toHtml intro ++ nowLine recent)
-  ]
-
-/-- One row of the board index: a board, what it holds, how many entries it
-has (if known) and its latest entry. -/
-structure BoardRow where
-  title : String
-  href : String
-  blurb : String
-  count : Option Nat := none
-  /-- The latest entry, linked, and its date; nothing when there's none. -/
-  latest : Option (Html × Option Date) := none
-
-def Collection.boardRow (c : Collection) : BoardRow :=
-  { title := c.title, href := s!"/{c.key}/", blurb := c.blurb, count := some c.entries.length,
-    latest := c.entries.head?.map fun p => (link (postUrl p) [txt p.title], some p.date) }
-
-/-- The board index, as on an old forum's front page: each board with its
-count and its latest entry. -/
-def boardIndex (rows : List BoardRow) : Html :=
-  widget "board" [el "span" [] [txt "Board"], el "span" [] [txt "Entries"], el "span" [] [txt "Latest"]] [
-    el "ul" [("class", "rows board")] <| rows.map fun r =>
-      el "li" [] [
-        el "div" [] [link r.href [txt r.title], el "br", el "span" [("class", "note")] [txt r.blurb]],
-        el "span" [("class", "count")] [txt ((r.count.map toString).getD "–")],
-        el "div" [("class", "latest")] <| match r.latest with
-          | some (l, d) => [l] ++ (d.toList.map fun d => [el "br", el "span" [("class", "note")] [dateTag d]]).flatten
-          | none => [el "span" [("class", "note")] [txt "Nothing yet."]]
-      ]
-  ] (label := some "Boards")
-
-/-- The board's rows: the collections. (Projects have their own widget.) -/
-def boardRows (ctx : Ctx) : List BoardRow :=
-  ctx.collections.map (·.boardRow)
-
-/-- What a widget says when the build couldn't fetch its part from GitHub. -/
+/-- What a block says when the build couldn't fetch its part from GitHub. -/
 def githubFailed : Html :=
-  status "failed" "Couldn't reach GitHub when this page was built. It'll try again next time."
+  status "failed" "couldn't reach github when this page was built. it'll try again next time."
 
-/-- GitHub activity: the contribution calendar as a pegboard, a column per
-week and a hole per day, lit by how much happened that day. -/
-def activityWidget (cal : GitHub.Calendar) : Html :=
-  let pegs (w : List GitHub.Day) : List Html :=
+/-- GitHub activity: the contribution calendar as dots, a column per week
+and a dot per day, darker for more that day. -/
+def activityBlock (cal : GitHub.Calendar) : Html :=
+  let dots (w : List GitHub.Day) : List Html :=
     w.map fun d =>
       let s := if d.count == 1 then "" else "s"
-      el "span" [("class", s!"peg l{d.level}"), ("title", s!"{d.count} contribution{s} on {d.date.long}")] []
-  -- the first week can start mid-week: empty holes before it
+      el "span" [("class", s!"dot l{d.level}"), ("title", s!"{d.count} contribution{s} on {d.date.long}")] []
+  -- the first week can start mid-week: empty dots before it
   let pad := match cal.weeks.head?.bind (·.head?) with
-    | some d => List.replicate d.date.weekday (el "span" [("class", "peg pad")] [])
+    | some d => List.replicate d.date.weekday (el "span" [("class", "dot pad")] [])
     | none => []
   let weeks := cal.weeks.zipIdx.map fun (w, i) =>
-    el "span" [("class", "week")] ((if i == 0 then pad else []) ++ pegs w)
+    el "span" [("class", "week")] ((if i == 0 then pad else []) ++ dots w)
   let s := if cal.total == 1 then "" else "s"
-  widget "activity" [link GitHub.profileUrl [txt "Activity"],
-      el "span" [("class", "bar-note")] [txt s!"{cal.total} contribution{s} in the last year"]] [
-    el "div" [("class", "pegboard"), ("aria-hidden", "true")] weeks
-  ] (label := some "GitHub activity")
+  block "activity" "activity" [
+    el "div" [("class", "dots"), ("aria-hidden", "true")] weeks,
+    el "p" [("class", "gray")] [txt s!"{cal.total} contribution{s} in the last year."]
+  ]
 
 /-- One news item: its date and its Markdown body. -/
 structure NewsItem where
   date : Date
   body : List Markdown.Block
 
-/-- The news: newest first, each item's date above its text. -/
-def newsWidget (items : List NewsItem) : List Html :=
+/-- The news: newest first, each item's date beside its text. -/
+def newsBlock (items : List NewsItem) : List Html :=
   if items.isEmpty then [] else [
-    widget "news" [txt "News"] [
-      el "ul" [("class", "rows news")] <| items.map fun n =>
+    block "news" "news" [
+      el "ul" [("class", "lines news")] <| items.map fun n =>
         el "li" [] [
-          el "span" [("class", "note")] [dateTag n.date],
+          el "span" [("class", "gray")] [dateTag n.date],
           el "div" [] (Markdown.toHtml n.body)
         ]
     ]
   ]
 
-/-- Pinned repositories, as a thread list: each name with its language (and
-stars, if any) on the right, its description beneath. Nothing when there's
-no token to fetch them with, a status when fetching them failed, and a note
-when nothing is pinned. -/
-def projectsWidget (pinned : Fetched (List GitHub.Repo)) : List Html :=
+/-- Pinned repositories, a line each: the name, its language (and stars, if
+any) in grey, its description beneath. Nothing when there's no token to
+fetch them with, a status when fetching them failed, and a note when
+nothing is pinned. -/
+def projectsBlock (pinned : Fetched (List GitHub.Repo)) : List Html :=
   match pinned with
   | .skipped => []
-  | .failed => [widget "projects" [link GitHub.profileUrl [txt "Projects"]] [githubFailed]
-      (label := some "Projects")]
+  | .failed => [block "projects" "projects" [githubFailed]]
   | .ok repos => [
-    widget "projects" [link GitHub.profileUrl [txt "Projects"]] [
-      if repos.isEmpty then el "p" [("class", "note")] [txt "Nothing pinned yet."]
-      else el "ul" [("class", "rows")] <| repos.map fun r =>
+    block "projects" "projects" [
+      if repos.isEmpty then el "p" [("class", "gray")] [txt "nothing pinned yet."]
+      else el "ul" [("class", "lines")] <| repos.map fun r =>
         let stars := if r.stars == 0 then [] else
           [s!"{r.stars} star" ++ (if r.stars == 1 then "" else "s")]
         let details := r.language.toList ++ stars
         el "li" [] <|
-          [el "div" [("class", "proj")] ([link r.url [txt r.name]] ++
-            (if details.isEmpty then [] else
-              [el "span" [("class", "note")] ((details.map txt).intersperse (el "br"))]))] ++
-          (match r.description with | some d => [el "p" [("class", "note")] [txt d]] | none => [])
-    ] (label := some "Projects")
+          [link r.url [txt r.name]] ++
+          (if details.isEmpty then [] else
+            [txt " ", el "span" [("class", "gray")] [txt s!"/{", ".intercalate details}"]]) ++
+          (match r.description with
+            | some d => [el "br", el "span" [("class", "gray")] [txt d]]
+            | none => [])
+    ]
   ]
 
-/-- A placeholder line of text for the skeleton: an empty groove, `width`
-(a class: `w1` longest to `w3` shortest) as long. -/
-def bone (width : String) : Html := el "span" [("class", s!"bone {width}")] []
-
 /-- Recently played, with nothing at all when there's no API key (see
-`Site/LastFm.lean`). The build writes it as a skeleton, the size of the real
-thing: the latest track's empty cover and grooves for its lines, and four
-rows like it. So the page doesn't jump when `site.js` has fetched the tracks
-and fills it in (the latest large, the ones before it as rows, the play
-count in the bar). Without JavaScript there's nothing to fill it with, so
-it says so instead. -/
-def listeningWidget (lastfmKey : Option String) : List Html :=
+`Site/LastFm.lean`). The build writes a skeleton the shape of the real
+list, which `site.js` replaces with the tracks once it has fetched them
+(and the play count): each a cover (the first larger) beside its name,
+artist and when. Without JavaScript there's nothing to fill it with, so it
+says so instead. -/
+def listeningBlock (lastfmKey : Option String) : List Html :=
   if lastfmKey.isNone then [] else
-  let skeleton (cover : String) (lines : List String) :=
-    [el "span" [("class", cover)] [], el "span" [("class", "track-text")] (lines.map bone)]
-  [ widget "listening" [link LastFm.profileUrl [txt "Recently played"],
-        el "span" [("class", "bar-note")] []] [
-      el "div" [("class", "np skeleton script-only"), ("aria-hidden", "true")]
-        (skeleton "cover large" ["w1", "w2", "w3"]),
-      el "ul" [("class", "rows skeleton script-only"), ("aria-hidden", "true")] <|
-        ["w2", "w1", "w2", "w1"].map fun w => el "li" [] (skeleton "cover" [w, "w3", "w3"]),
-      noscriptStatus "Turn on JavaScript to see what I've been listening to."
-    ] (label := some "Recently played") ]
+  let row (i : Nat) (name artist : Nat) : Html :=
+    el "li" [("class", "track")] [
+      el "span" [("class", if i == 0 then "cover large" else "cover")] [],
+      el "span" [("class", "track-text")] [
+        el "span" [("class", "shimmer")] [txt (String.ofList (List.replicate name '░'))], el "br",
+        el "span" [("class", "shimmer")] [txt (String.ofList (List.replicate artist '░'))]]]
+  [ block "listening" "listening" [
+      el "ul" [("class", "lines tracks skeleton script-only"), ("aria-hidden", "true")] <|
+        [(18, 11), (24, 9), (14, 12), (21, 8), (16, 10)].zipIdx.map fun ((n, a), i) => row i n a,
+      noscriptStatus "turn on javascript to see what I've been listening to.",
+      el "p" [("class", "gray plays")] [link LastFm.profileUrl [txt "last.fm"]]
+    ] ]
 
-/-- Who's online, like the bottom of an old forum's front page: you and
-Domo. `site.js` adds what's playing, how often you've been here, and, as the
-last line, the owner's time ("All times are Stockholm time…"). -/
-def onlineWidget : Html :=
-  widget "online" [txt "Who's online"] [
-    el "ul" [("class", "rows online")] [
-      el "li" [] [txt "In here: you and ", el "span" [("class", "online-domo")] [txt "Domo"], txt "."],
-      el "li" [("class", "online-listening"), ("hidden", "")] [],
-      el "li" [("class", "online-visits"), ("hidden", "")] [],
-      el "li" [("class", "online-time note"), ("hidden", "")] []
-    ],
-    noscriptStatus "Turn on JavaScript to see what's playing, your visits and the time here."
-  ] (label := some "Who's online")
-
-/-- Everything the home page shows besides the left pane. -/
+/-- Everything the home page shows besides the menu. -/
 structure Home where
   /-- The intro, from `content/intro.md`. -/
   intro : List Markdown.Block := []
@@ -473,48 +424,35 @@ structure Home where
   /-- The Last.fm API key, for `site.js` to fetch recently played in the
   browser. It's read-only, so it's fine in the page. -/
   lastfmKey : Option String := none
+  /-- The plate beside the intro: a different one each build (`Main.lean`
+  picks it by the day). -/
+  plate : Option Art := none
 
-/-- The home page: a board of widgets. The main column has the welcome, the
-board index, the activity, and the news and projects side by side; the side
-column recently played and who's online. -/
+/-- The home page: about (the intro and the "now" line), then news,
+projects, recently played and activity, each under its label. -/
 def home (ctx : Ctx) (h : Home := {}) : String :=
-  let main :=
-    [welcomeWidget h.intro h.recent, boardIndex (boardRows ctx)] ++
-    (match h.contributions with
-      | .skipped => []
-      | .failed => [widget "activity" [link GitHub.profileUrl [txt "Activity"]] [githubFailed]
-          (label := some "GitHub activity")]
-      | .ok cal => [activityWidget cal]) ++
-    [el "div" [("class", "widgets-pair")] (newsWidget h.news ++ projectsWidget h.pinned)]
-  let side := listeningWidget h.lastfmKey ++ [onlineWidget]
-  layout ctx "/" none [
-    el "div" [("class", "widgets")] [
-      el "div" [("class", "widgets-main")] main,
-      el "div" [("class", "widgets-side")] side
-    ]
-  ] (scriptData := h.lastfmKey.toList.map fun k => ("data-lastfm-key", k))
+  -- the day's plate beside the intro
+  let about := block "about" "about" (h.plate.toList.map plate ++ [
+    el "section" [("class", "intro")] (Markdown.toHtml h.intro ++ nowLine h.recent)])
+  let activity := match h.contributions with
+    | .skipped => []
+    | .failed => [block "activity" "activity" [githubFailed]]
+    | .ok cal => [activityBlock cal]
+  let blocks := [about] ++ newsBlock h.news ++ projectsBlock h.pinned ++ listeningBlock h.lastfmKey ++ activity
+  -- the contents: each block, by its key (its id)
+  let toc : List ContentsEntry := blocks.filterMap fun
+    | .elem _ attrs _ => (attrs.find? (·.1 == "id")).map fun (_, id) => (id, id, 0)
+    | _ => none
+  layout ctx "/" none blocks
+    (scriptData := h.lastfmKey.toList.map fun k => ("data-lastfm-key", k)) (toc := toc)
 
-/-- The table of contents for a page's sections, or nothing when it has
-fewer than two. A flat list; each entry's class (`d2`, `d3`, `d4`) is its
-heading level, which sets its indent. It goes in the page's third column
-(see `layout`). -/
-def toc (entries : List Markdown.TocEntry) : List Html :=
-  if entries.length < 2 then [] else
-  [el "nav" [("class", "toc"), ("aria-label", "Table of contents")] [
-    el "div" [("class", "toc-bar")] [txt "On this page"],
-    el "ul" [] <| entries.map fun e =>
-      el "li" [("class", s!"d{e.level}")] [link s!"#{e.id}" [txt e.title]]
-  ]]
-
-/-- A standalone page at `here` whose body is Markdown, e.g. the About page. -/
+/-- A standalone page at `here` whose body is Markdown. -/
 def page (ctx : Ctx) (here title : String) (body : List Markdown.Block) : String :=
-  let (html, entries) := Markdown.toHtmlWithToc body
-  layout ctx here (some title) [el "article" [] html] (side := toc entries)
+  layout ctx here (some title) [el "article" [] (Markdown.toHtml body)]
 
 /-- A collection's index page: every entry with its date and summary. -/
 def collectionPage (ctx : Ctx) (c : Collection) : String :=
-  layout ctx s!"/{c.key}/" (some c.title) [el "h1" [] [txt c.title], postList c]
-    (trail := [(c.title, none)])
+  layout ctx s!"/{c.key}/" (some c.title) [label c.title, postList ctx c.empty c.entries]
 
 /-- Comments on posts, by giscus (https://giscus.app): each post's comments
 are a GitHub Discussion in this site's repository, found by the post's path,
@@ -532,14 +470,14 @@ structure Giscus where
   categoryId : String := "DIC_kwDOVd1fnM4DKEFl"
   themeUrl : String := s!"https://{siteName}/giscus.css"
 
-/-- The comments under a post: a bar, then the giscus frame in a well. -/
+/-- The comments: a label, then the giscus frame. -/
 def comments (g : Giscus := {}) : Html :=
-  el "section" [("class", "comments"), ("aria-label", "Comments")] [
-    el "div" [("class", "comments-bar")] [txt "Comments"],
+  el "section" [("class", "comments"), ("id", "comments"), ("aria-label", "Comments")] [
+    label "comments",
     el "div" [("class", "giscus")] [
       -- until giscus's frame has loaded (site.js takes it away, or says it failed)
-      el "div" [("class", "giscus-wait script-only")] [status "loading" "Loading the comments…"],
-      noscriptStatus "Turn on JavaScript to read and write comments.",
+      el "div" [("class", "giscus-wait script-only")] [skeleton [42, 30, 36] (some "loading the comments…")],
+      noscriptStatus "turn on javascript to read and write comments.",
       .script "https://giscus.app/client.js" [
         ("data-repo", g.repo), ("data-repo-id", g.repoId),
         ("data-category", g.category), ("data-category-id", g.categoryId),
@@ -551,58 +489,59 @@ def comments (g : Giscus := {}) : Html :=
     ]
   ]
 
-/-- A post, laid out like the first post of a forum thread: the title, then
-a box with the date in its bar, and the body, ending with its footnotes. The
-box has a right-hand column for the post's margin notes (`^[…]` in Markdown). -/
+/-- A post: a blog post (informal: its title in bold with its date code in
+grey, `/1126`, and its summary) or an article (formal: its title, then its
+catalogue number, full date and reading time, and its summary as an
+abstract); then the body (with its margin notes and footnotes), then the
+comments. -/
 def post (ctx : Ctx) (p : Post) : String :=
-  let (html, entries) := Markdown.toHtmlWithToc p.body
-  let coll := (ctx.collections.find? (·.key == p.kind)).map (·.title) |>.getD p.kind
+  let (html, sections) := Markdown.toHtmlWithToc p.body
+  -- the contents: its sections (those under a section, one deeper), then
+  -- its footnotes, if any, and the comments
+  let hasFootnotes := html.any fun
+    | .elem "section" attrs _ => attrs.contains ("id", "footnotes")
+    | _ => false
+  let toc : List ContentsEntry :=
+    sections.map (fun e => (e.title, e.id, if e.level ≤ 2 then 0 else 1)) ++
+    (if hasFootnotes then [("footnotes", "footnotes", 0)] else []) ++ [("comments", "comments", 0)]
+  -- a blog post is informal: lowercase, its date as a code, its summary
+  -- under it; an article is formal: as written, its number, full date and
+  -- reading time on a line of their own, its summary as an abstract, its
+  -- sections numbered (see `.formal` in style.css)
+  let formal := p.kind == "articles"
+  let header : List Html :=
+    if formal then
+      [el "h1" [("class", "post-title")] [el "span" [("class", "bold")] [txt p.title]],
+       el "p" [("class", "gray post-meta")] [ctx.catno p, txt " · ", dateTag p.date, txt s!" · {readingTime p}"]] ++
+      (match p.summary with
+        | some s => [el "div" [("class", "abstract")] [label "abstract", el "p" [] [txt s]]]
+        | none => [])
+    else
+      [el "h1" [("class", "post-title")] [el "span" [("class", "bold")] [txt p.title], txt " ", dateCode p.date,
+        el "span" [("class", "gray")] [txt " · "], ctx.catno p]] ++
+      (match p.summary with
+        | some s => [el "p" [("class", "gray summary")] [txt s]]
+        | none => [])
   layout ctx (postUrl p) (some p.title) [
-    el "article" [] [
-      el "h1" [] [txt p.title],
-      el "div" [("class", "forum-post")] [
-        el "div" [("class", "forum-post-bar")] [
-          dateTag p.date,
-          el "a" [("href", postUrl p), ("title", "Link to this post")] [txt "Permalink"]
-        ],
-        el "div" [("class", "forum-post-body")] html
-      ],
+    el "article" [("class", if formal then "formal" else "informal")] (header ++ [
+      -- the plate first in the body, so the text runs beside it
+      el "div" [("class", "post-body")] ((ctx.plateFor p).toList.map plate ++ html),
       comments
-    ]
-  ] (line := p.domo) (side := toc entries) (trail := [(coll, some s!"/{p.kind}/"), (p.title, none)])
-
-/-- The guestbook: a page anyone can leave a note on, as personal sites of
-the 2000s had. Its notes are giscus comments, like a post's, in the
-discussion for `/guestbook/`. `intro` is from `content/guestbook.md`, if
-there is one. -/
-def guestbookPage (ctx : Ctx) (intro : List Markdown.Block := []) : String :=
-  let body := if intro.isEmpty
-    then [el "p" [] [txt "Leave a note: sign in with GitHub to write one."]]
-    else Markdown.toHtml intro
-  layout ctx "/guestbook/" (some "Guestbook")
-    [el "article" [] ([el "h1" [] [txt "Guestbook"]] ++ body ++ [comments])]
-    (line := some "sign it. i'll read it.") (trail := [("Guestbook", none)])
+    ])
+  ] (description := p.summary.getD siteDescription) (toc := toc)
 
 /-- The page for an address with nothing at it (`404.html`, which GitHub
 Pages serves for any missing page, at that address: so every link on it is
 absolute, as everywhere on the site). -/
 def notFoundPage (ctx : Ctx) : String :=
-  layout ctx "/404.html" (some "Not found") [
-    el "article" [] [
-      el "h1" [] [txt "Nothing here"],
-      status "failed" "There's no page at this address. It may have moved, or the link may be wrong.",
-      el "p" [] [link "/" [txt "Go to the home page"], txt ", or use the search or the navigation."]
-    ]
-  ] (line := some "nothing here. i looked.") (trail := [("Not found", none)])
-
-/-- What the search in the left pane searches (`/search.json`): every entry
-of every collection, newest first, with its title, address, summary, date,
-collection, and everything it says as plain text (`Markdown.searchText`). -/
-def searchIndex (ctx : Ctx) : String :=
-  Lean.Json.compress <| Lean.Json.arr <| (ctx.collections.flatMap fun c =>
-    c.entries.map fun p => Lean.Json.mkObj [
-      ("title", .str p.title), ("url", .str (postUrl p)),
-      ("summary", .str (p.summary.getD "")), ("date", .str p.date.long),
-      ("section", .str c.title), ("body", .str (Markdown.searchText p.body))]).toArray
+  layout ctx "/404.html" (some "not found") [
+    el "article" [] ([
+      el "h1" [] [el "span" [("class", "bold")] [txt "nothing here"], txt " ",
+        el "span" [("class", "gray")] [txt "/404"]]
+    ] ++ ((Art.find? ctx.art notFoundArt).toList.map plate) ++ [
+      status "failed" "there's no page at this address. it may have moved, or the link may be wrong.",
+      el "p" [] [link "/" [txt "go home"], txt ", or pick something on the left."]
+    ])
+  ]
 
 end Site.Pages

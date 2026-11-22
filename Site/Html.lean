@@ -39,12 +39,19 @@ def allowedTags : List String :=
   , "header", "nav", "main", "footer", "article", "section", "aside", "div", "span"
   , "h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr"
   , "a", "em", "strong", "code", "pre", "blockquote", "img"
-  , "ul", "ol", "li", "dl", "dt", "dd", "time", "small", "noscript" ]
+  , "ul", "ol", "li", "dl", "dt", "dd", "time", "small", "noscript", "button"
+  , "figure", "figcaption" ]
 
 def allowedAttrs : List String :=
   [ "href", "src", "alt", "title", "class", "id", "lang", "charset"
   , "name", "content", "datetime", "rel", "start", "width", "height"
-  , "aria-current", "aria-label", "aria-hidden", "hidden" ]
+  , "aria-current", "aria-label", "aria-hidden", "hidden"
+  -- for preloading the font
+  , "as", "type", "crossorigin"
+  -- for toggle buttons (see `Pages.toggles`)
+  , "aria-expanded", "aria-controls"
+  -- for images further down the page, and the one that matters most
+  , "loading", "decoding", "fetchpriority" ]
 
 /-- The only scripts the site may load: its own (`static/site.js`, which
 refreshes the live parts of the home page), and giscus, for comments on
@@ -57,7 +64,7 @@ def voidTags : List String := ["br", "hr", "img", "meta", "link"]
 def blockTags : List String :=
   [ "html", "head", "body", "meta", "title", "link", "header", "nav", "main", "aside"
   , "footer", "article", "section", "div", "h1", "h2", "h3", "h4", "h5", "h6"
-  , "p", "pre", "blockquote", "ul", "ol", "li", "dl", "hr", "noscript" ]
+  , "p", "pre", "blockquote", "ul", "ol", "li", "dl", "hr", "noscript", "figure", "figcaption" ]
 
 def escape (s : String) : String :=
   String.join <| s.toList.map fun

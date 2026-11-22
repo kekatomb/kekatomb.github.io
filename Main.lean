@@ -9,9 +9,8 @@ import Site
 * `content/posts/<slug>.md` → `_site/blog/<slug>/index.html`
 * `content/articles/<slug>.md` → `_site/articles/<slug>/index.html`
 * (each collection)         → `_site/blog/index.html`, `_site/articles/index.html`
-* `content/guestbook.md`     → `_site/guestbook/index.html` (its intro, if any)
-* (every entry)             → `_site/search.json`, for the search in the left pane
 * (any missing address)     → `_site/404.html`
+* `content/art/<slug>.md`    → the plates on posts, home and 404 (images in `static/art/`)
 * `static/**`, `CNAME`      → copied as-is
 -/
 
@@ -61,6 +60,30 @@ def loadNews : IO (List Pages.NewsItem) := do
     | .ok date => items := items.push (stem, { date, body := Markdown.parse (← IO.FS.readFile entry.path) })
     | .error e => throw <| IO.userError s!"{entry.path}: file name must start with YYYY-MM-DD ({e})"
   return (items.toList.mergeSort fun a b => a.1 ≥ b.1).map (·.2)
+
+/-- The plates, from `content/art/`, by slug. Each must have both its images
+in `static/art/`, or the build stops. -/
+def loadArt : IO (List Art) := do
+  let dir := contentDir / "art"
+  unless ← dir.pathExists do return []
+  let mut pieces := #[]
+  for entry in ← dir.readDir do
+    if entry.path.extension != some "md" then continue
+    let some slug := entry.path.fileStem | continue
+    match Art.parse slug (← IO.FS.readFile entry.path) with
+    | .ok a =>
+      for file in [s!"{slug}.jpg", s!"{slug}-dither.png"] do
+        unless ← (staticDir / "art" / file).pathExists do
+          throw <| IO.userError s!"{entry.path}: missing static/art/{file} (make it with tools/add-art.sh)"
+      pieces := pieces.push a
+    | .error e => throw <| IO.userError s!"{entry.path}: {e}"
+  return pieces.toList.mergeSort (·.slug ≤ ·.slug)
+
+/-- Today's date (UTC), as `YYYY-MM-DD`: it picks the home page's plate, so
+it changes daily (the site is rebuilt every day). -/
+def today : IO String := do
+  let out ← IO.Process.output { cmd := "date", args := #["-u", "+%F"] }
+  return String.ofList (out.stdout.toList.filter (!·.isWhitespace))
 
 /-- Run `curl` on `args`; its output, or `none` (with a warning naming `what`)
 when it fails. -/
@@ -123,7 +146,14 @@ def loadEnvFile : IO (List (String × String)) := do
 def build : IO Unit := do
   let ctx : Pages.Ctx := {
     blog := ← loadCollection Pages.blog
-    articles := ← loadCollection Pages.articles }
+    articles := ← loadCollection Pages.articles
+    art := ← loadArt }
+  -- every `art:` line must name a piece that exists
+  for c in ctx.collections do
+    for p in c.entries do
+      if let some s := p.art then
+        if (Art.find? ctx.art s).isNone then
+          throw <| IO.userError s!"{c.dir}/{p.slug}.md: 'art: {s}' isn't in content/art/ (known: {", ".intercalate (ctx.art.map (·.slug))})"
 
   if ← outDir.pathExists then IO.FS.removeDirAll outDir
   IO.FS.createDirAll outDir
@@ -136,23 +166,15 @@ def build : IO Unit := do
   writePage (outDir / "index.html") <| Pages.home ctx {
     intro, recent := gh.recent, pinned := gh.pinned, contributions := gh.contributions
     news := ← loadNews
+    plate := Art.pick ctx.art (← today)
     lastfmKey := (← Env.lookup envFile "LASTFM_API_KEY").filter (!·.isEmpty) }
   for c in ctx.collections do
     writePage (outDir / c.key / "index.html") (Pages.collectionPage ctx c)
     for p in c.entries do
       writePage (outDir / c.key / p.slug / "index.html") (Pages.post ctx p)
-  let guestbookPath := contentDir / "guestbook.md"
-  let guestbookIntro ← if ← guestbookPath.pathExists
-    then pure (Markdown.parse (← IO.FS.readFile guestbookPath)) else pure []
-  writePage (outDir / "guestbook" / "index.html") (Pages.guestbookPage ctx guestbookIntro)
-  writePage (outDir / "search.json") (Pages.searchIndex ctx)
   writePage (outDir / "404.html") (Pages.notFoundPage ctx)
-  for (name, rows) in Domo.frames do
-    writePage (outDir / "img" / s!"domo-{name}.svg") (Domo.svg rows)
-  writePage (outDir / "img" / "button-lindgre.svg") Domo.button
-  for (name, rows) in Domo.statusIcons do
-    writePage (outDir / "img" / s!"status-{name}.svg") (Domo.svg rows Domo.statusScale)
-
+  for (kind, rows) in Pixel.statusIcons do
+    writePage (outDir / "img" / s!"status-{kind}.svg") (Pixel.svg rows)
 
   if ← staticDir.pathExists then
     for src in ← staticDir.walkDir do

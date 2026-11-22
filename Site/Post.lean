@@ -13,7 +13,7 @@ becomes its URL slug. The file must start with front matter:
 title: Hello, world
 date: 2026-11-14
 summary: Optional one-liner shown in listings.
-domo: Optional comment Domo makes when you open the post.
+art: durer-melencolia   (optional; the plate at its top, from content/art/)
 draft: true        (optional; drafts are skipped)
 ---
 ```
@@ -87,14 +87,16 @@ structure Post where
   title : String
   date : Date
   summary : Option String
-  /-- What Domo says when the post is opened, if anything. -/
-  domo : Option String := none
   draft : Bool
+  /-- The plate at its top, by its slug in `content/art/` (see
+  `Site/Art.lean`); none to have one picked from the pool. -/
+  art : Option String := none
   body : List Markdown.Block
 
-def frontMatterKeys : List String := ["title", "date", "summary", "domo", "draft"]
+def frontMatterKeys : List String := ["title", "date", "summary", "draft", "art"]
 
-def parsePair (l : List Char) : Except String (String × String) := do
+/-- A `key: value` line of front matter, its key one of `keys`. -/
+def parsePair (keys : List String) (l : List Char) : Except String (String × String) := do
   let key := l.takeWhile (· != ':')
   if key.length == l.length then throw s!"front matter line has no ':': '{String.ofList l}'"
   let value := trim (l.drop (key.length + 1))
@@ -104,18 +106,20 @@ def parsePair (l : List Char) : Except String (String × String) := do
       if (q == '"' || q == '\'') && rest.getLast? == some q then rest.dropLast else value
     | _ => value
   let key := String.ofList (trim key)
-  unless frontMatterKeys.contains key do
-    throw s!"unknown front matter key '{key}' (known: {", ".intercalate frontMatterKeys})"
+  unless keys.contains key do
+    throw s!"unknown front matter key '{key}' (known: {", ".intercalate keys})"
   pure (key, String.ofList value)
 
-/-- Split a source file into front-matter pairs and the remaining body lines. -/
-def splitFrontMatter (src : String) : Except String (List (String × String) × List (List Char)) := do
+/-- Split a source file into front-matter pairs (each key one of `keys`)
+and the remaining body lines. -/
+def splitFrontMatter (src : String) (keys : List String := frontMatterKeys) :
+    Except String (List (String × String) × List (List Char)) := do
   match toLines src with
   | first :: rest =>
     if trim first != "---".toList then throw "file must start with a '---' front matter block"
     let (fm, after) := rest.span (fun l => trim l != "---".toList)
     if after.isEmpty then throw "front matter block is not closed with '---'"
-    let pairs ← (fm.filter (!isBlank ·)).mapM parsePair
+    let pairs ← (fm.filter (!isBlank ·)).mapM (parsePair keys)
     pure (pairs, after.drop 1)
   | [] => throw "empty file"
 
@@ -134,7 +138,7 @@ def Post.parse (slug : String) (src : String) : Except String Post := do
     | none | some "false" => pure false
     | some "true" => pure true
     | some v => throw s!"'draft' must be true or false, got '{v}'"
-  pure { slug, title, date, draft, summary := get? "summary", domo := get? "domo",
+  pure { slug, title, date, draft, summary := get? "summary", art := get? "art",
          body := Markdown.blocks body }
 
 end Site

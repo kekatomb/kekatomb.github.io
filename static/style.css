@@ -1,1139 +1,811 @@
-/* Light skeuomorphism in greyscale, after the forums of the 2000s: a brushed
-   grey page, light recessed wells under glossy silver title bars, and charcoal only
-   for things that behave like devices (code).
-   First styled after aspen.llia.cc. */
+/* lindg.re: white, small lowercase
+   Geist Mono at 10pt, a fixed menu on the left with every entry by year,
+   and grey for everything secondary. Bold is the Light cut over the Thin.
 
-/* ----------------------------------------------------------------- tokens */
+   Geist Mono and Geist Pixel are by Vercel, under the SIL Open Font
+   License (fonts/OFL.txt). */
 
-:root {
-  --ground: #e6e6e6;            /* the page, flat (see html below) */
-  --ink: #222;
-  --ink-soft: #5c5c5c;          /* notes and dates; still readable on #ddd */
-  --edge: #a3a3a3;              /* the outer edge of light containers */
-  --well: #f5f5f5;              /* recessed rows, alternating with... */
-  --well-alt: #ececec;
-  --bar-top: #fafafa;           /* glossy silver title bars */
-  --bar-bottom: #d2d2d2;
-  --bar-edge: #a3a3a3;
-  --press: 0 1px 0 #ffffffbf;   /* letterpress: a light edge under text */
-  --chrome: Verdana, Tahoma, "DejaVu Sans", sans-serif;
-  --mono: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+@font-face {
+  font-family: "font";
+  src: url("/fonts/GeistMono-Thin.woff2") format("woff2");
+  font-weight: 100 400;
+  font-style: normal;
+  font-display: swap;
 }
 
-/* the site is light only, and says so: scrollbars and form controls stay
-   light for visitors in dark mode */
+@font-face {
+  font-family: "font2";
+  src: url("/fonts/GeistMono-Light.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Geist Pixel, for the name in the menu: one letter shape, five ways of
+   drawing its pixels. Square is the one at rest; the others are for the
+   wave (see `.logo`). The files hold only the name's letters ("lindg.re"),
+   about 3KB each; after changing the name, subset them again from the
+   full fonts (geist on npm), e.g.
+   pyftsubset GeistPixel-Square.woff2 --text="lindg.re" --flavor=woff2 */
+@font-face { font-family: "pixel-square"; src: url("/fonts/GeistPixel-Square.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "pixel-grid"; src: url("/fonts/GeistPixel-Grid.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "pixel-circle"; src: url("/fonts/GeistPixel-Circle.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "pixel-triangle"; src: url("/fonts/GeistPixel-Triangle.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "pixel-line"; src: url("/fonts/GeistPixel-Line.woff2") format("woff2"); font-display: swap; }
+
+:root {
+  --content-width: 840px;
+  /* menu, content and contents keep together as one group, 1280px wide;
+     on screens wider than that, the whole group moves to the middle, with
+     the room left over split evenly on both sides */
+  --shift: max(0px, calc((100vw - 1280px) / 2));
+  --ink: #000;
+  /* the reference's `gray` (#808080) is only 3.94:1 on white, and fainter
+     still in the Thin cut: these pass WCAG AA (4.5:1) on white and on the
+     pills */
+  --gray: #5e5e5e;
+  --pill: #efefef;
+  /* the site's red, a striking one: pure red for graphics
+     and fills, and a hair darker for text, where pure red is only 4:1 on
+     white (this is 4.97:1, and looks the same) */
+  --red: #ff0000;
+  --accent: #e10600;
+  --red-wash: rgba(255, 0, 0, .15);
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+  --page: #fff;
+  --menu-width: 190px;
+  --content-left: 200px;
+}
+
 html {
-  color-scheme: light;
-  color: var(--ink);
-  /* a flat colour, not a gradient: it's also what browsers show past the
-     page's ends when you scroll too far, which can only be one colour */
-  background: var(--ground);
-  font-family: Helvetica, Arial, sans-serif;
-}
-
-body { padding: 2em; }
-
-/* the letterpress edge goes on text on the light page only, never under
-   dark containers or images */
-.pane-left, .pane-right, .toc { text-shadow: var(--press); }
-
-img { max-width: 100%; height: auto; }
-
-/* hidden means hidden, even for boxes this stylesheet gives a display (the
-   browser's own rule is easily overridden) */
-[hidden] { display: none !important; }
-
-/* links are ink, told apart by their underline, which darkens on hover */
-a {
-  color: inherit;
-  text-underline-offset: .15em;
-  text-decoration-color: rgba(34, 34, 34, .35);
-}
-a:hover { text-decoration-color: currentColor; }
-
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-
-/* on dark grounds the ring is pale */
-.codeblock :focus-visible { outline-color: #eee; }
-
-/* ----------------------------------------------------------------- layout */
-
-/* The page: a centred grid. The left pane on the left, the page in the
-   middle, and (on pages that have one) the table of contents on the right.
-   Both side columns stay put while the page scrolls. The home page's board
-   uses the same measures for its two columns (see `.widgets`), so its main
-   column is exactly as wide as a post, and its side column as the table of
-   contents. */
-:root {
-  --measure: 44rem;   /* the page's text, at most */
-  --rail: 14rem;      /* the right-hand column */
-  --gutter: 3rem;     /* between columns */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background: var(--page);
 }
 
 body {
-  display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
-  grid-template-areas: "left main";
-  gap: 2em var(--gutter);
-  align-items: start;
-  max-width: 80rem;
-  margin-inline: auto;
-}
-
-body:has(> .toc) {
-  grid-template-columns: 250px minmax(0, 1fr) var(--rail);
-  grid-template-areas: "left main toc";
-}
-
-.pane-left { grid-area: left; }
-.pane-right { grid-area: main; }
-body > .toc { grid-area: toc; }
-
-/* the left pane is interface, not reading: small, tight chrome type */
-.pane-left {
-  position: sticky;
-  /* exactly where it starts (the body's padding plus its default 8px margin),
-     so it doesn't shift when the page scrolls */
-  top: calc(2rem + 8px);
-  /* never taller than the window (minus the body's padding and default 8px
-     margin): when it doesn't fit, the column scrolls as a whole, every panel
-     at its own height (squeezing them would leave the navigation a row or
-     two). A little room each side, taken back by the margin, so the panels'
-     shadows and focus rings aren't cut off by the scrolling. */
-  max-height: calc(100svh - 4rem - 16px);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #b5b5b5 transparent;
-  padding: 3px 4px 4px;
-  margin: -3px -4px -4px;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25em;
-  font: 13px/1.45 var(--chrome);
-}
-
-.pane-head { flex: none; display: flex; flex-direction: column; gap: 1em; }
-
-/* the navigation, search and links, each at its own height */
-.pane-lists {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25em;
-}
-
-/* the page you're on is bold, in ink, and not underlined */
-.site-nav a.current {
-  color: var(--ink);
-  font-weight: bold;
-  text-decoration: none;
-}
-/* and the section it's in is bold too */
-.site-nav > ul > li:has(.site-nav-entries .current) > a { font-weight: bold; }
-
-/* ------------------------------------------------------- light containers */
-
-/* Wells: the navigation, the widgets, the table of contents
-   and a collection's thread list. A glossy silver title bar sits above a light,
-   recessed list whose rows alternate between two tints, divided by grooves,
-   like the category tables of an old forum. */
-.site-nav, .side-well, .toc, .threads, .forum-post, .comments, .widget {
-  /* clip to the rounded corners. `clip`, not `hidden`: a hidden box can
-     still be scrolled, and jumping to a link inside one (a footnote, a
-     section) scrolls it, cutting off its top; a clipped one never scrolls.
-     (`hidden` first, for browsers without `clip`.) */
-  overflow: hidden;
-  overflow: clip;
-  background: var(--well);
-  border: 1px solid var(--edge);
-  border-radius: 3px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .15), 0 1px 0 #ffffff80;
-}
-
-.site-nav-bar, .side-well-bar, .toc-bar, .threads-head, .forum-post-bar, .comments-bar, .widget-bar {
-  --label-pad: .6em;
-  flex: none;
-  padding-inline: .8em;
-  font: bold 12px var(--chrome);
-  color: var(--ink);
-  background: linear-gradient(var(--bar-top), var(--bar-bottom));
-  border-bottom: 1px solid var(--bar-edge);
-  box-shadow: inset 0 1px 0 #fff;
-  text-shadow: var(--press);
-}
-
-:is(.forum-post-bar, .widget-bar) a { color: inherit; text-decoration: none; }
-:is(.forum-post-bar, .widget-bar) a:hover { text-decoration: underline; }
-
-/* inside the well, a faint inner shadow under the bar: the list is pressed in */
-.site-nav > ul, .threads > ul, .toc > ul, .rows {
-  box-shadow: inset 0 2px 3px -1px rgba(0, 0, 0, .12);
-}
-
-.site-nav ul, .threads ul, .toc ul, .rows { list-style: none; margin: 0; padding: 0; }
-
-.site-nav > ul > li, .threads li, .toc li, .rows > li { padding: .5em .8em; line-height: 1.3; }
-.site-nav > ul > li:nth-child(even), :is(.threads, .toc) li:nth-child(even), .rows > li:nth-child(even) {
-  background: var(--well-alt);
-}
-.site-nav > ul > li + li, :is(.threads, .toc) li + li, .rows > li + li {
-  border-top: 1px solid rgba(0, 0, 0, .08);
-  box-shadow: inset 0 1px 0 #ffffffb3;
-}
-
-/* The profile: the owner's postbit, as on an old forum, standing on the
-   page without a box: their name, Domo as the avatar, their post count,
-   and small buttons for their other profiles. */
-.profile > * { margin: 0; }
-.profile-name { line-height: 1.35; }
-.profile-name > strong { font-size: 14px; }
-.profile-avatar { margin: .55em 0 .45em; }
-
-.profile-links {
-  display: flex;
-  gap: 6px;
-  margin-top: .6em;
-  padding: 0;
-  list-style: none;
-}
-
-/* a square button holding just an icon (`.button` too, to win over the
-   button's own display and padding, which come later) */
-.button.icon-button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 26px;
-  padding: 0;
-}
-.icon-button img { display: block; width: 14px; height: 14px; }
-
-/* Search: a box pressed into the well, the results as rows beneath it */
-.search-box { padding: .6em .8em; }
-/* the box, and the stand-in the build writes for it until site.js puts the
-   box in its place: the same size, so nothing moves */
-:is(.search-box input, .search-stand-in) {
-  box-sizing: border-box;
-  width: 100%;
-  padding: .4em .5em;
-  color: var(--ink);
-  font: 12px var(--chrome);
-  background: #fff;
-  border: 1px solid var(--edge);
-  border-radius: 2px;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .15), 0 1px 0 #fff;
-}
-.search-box input::placeholder, .search-box .search-stand-in { color: #8a8a8a; }
-.search-stand-in { display: block; line-height: normal; }
-.search-box input:focus-visible { outline-offset: 1px; }
-.search .rows { border-top: 1px solid rgba(0, 0, 0, .1); }
-/* each result: its title, where in the text it matched (when that's not
-   the title), and its section and date; the words you searched for marked,
-   pressed lightly into the page */
-.search-snippet, .search-where { display: block; }
-.search-snippet { margin: .2em 0; font-size: 12px; line-height: 1.4; color: var(--ink); }
-.search-where { font-size: 11px; }
-.search mark {
-  color: inherit;
-  background: rgba(0, 0, 0, .1);
-  border-radius: 2px;
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, .12);
-}
-
-/* Links: 88×31 buttons, as the personal sites of the 2000s traded them,
-   two to a row, kept sharp at any zoom */
-.links ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  font: 10pt/1.275 "font", monospace;
+  min-height: 100vh;
+  text-transform: lowercase;
   margin: 0;
-  padding: .7em .8em;
-  list-style: none;
-  box-shadow: inset 0 2px 3px -1px rgba(0, 0, 0, .12);
-}
-.links a { display: block; line-height: 0; }
-.links img { width: 88px; height: 31px; image-rendering: pixelated; }
-
-/* The navigation: Home and each collection with its count. The collection
-   you're in unfolds beneath its row, listing its entries; a long list
-   scrolls inside the well. */
-/* (a long list of a section's entries scrolls inside its own box, below) */
-
-/* (`.site-nav` first, to win over the plain list reset above) */
-.site-nav .site-nav-entries {
-  max-height: 16em;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #b5b5b5 transparent;
-  margin: .45em 0 .1em .9em;
-  padding-left: .7em;
-  border-left: 1px solid rgba(0, 0, 0, .12);
-  box-shadow: -1px 0 0 #ffffffb3;
-}
-.site-nav-entries > li { padding: .3em 0; }
-.site-nav-entries .note, p.site-nav-entries { font-size: .92em; }
-p.site-nav-entries { color: var(--ink-soft); }
-
-/* ------------------------------------------------------------- the page */
-
-/* posts and pages read at 17px, with the measure set in that size */
-.pane-right { max-width: var(--measure); font-size: 1.0625rem; line-height: 1.55; }
-.pane-right :is(h1, h2, h3, h4, h5, h6) { line-height: 1.2; }
-
-/* explicit sizes, so every page's headings match: browsers otherwise shrink
-   an h1 inside <article> or <section> */
-.pane-right h1 { font-size: 2em; margin: .5em 0 .6em; letter-spacing: -.01em; }
-.pane-right h2 { font-size: 1.45em; }
-.pane-right h3 { font-size: 1.2em; }
-.pane-right h4 { font-size: 1.05em; }
-.pane-right h5 { font-size: 1em; }
-.pane-right h6 { font-size: .9em; }
-
-/* code a touch smaller than the text around it (naming a real font first
-   also stops browsers shrinking bare `monospace` by their own rules) */
-.pane-right :is(code, pre) { font-family: var(--mono); font-size: .88em; }
-.pane-right pre code { font-size: 1em; }
-
-/* no space above the first thing on the page, whether or not it's wrapped in
-   an <article> or <section>, so every page starts at the same height */
-.pane-right > :first-child,
-.pane-right > :first-child > :first-child { margin-top: 0; }
-
-/* long code lines scroll inside their block, not the whole page */
-.pane-right pre { overflow-x: auto; }
-
-.note { color: var(--ink-soft); }
-
-/* Breadcrumbs: where this page sits, on a light raised strip, in chrome type.
-   The last step is the page itself. */
-.breadcrumbs {
-  margin-bottom: 1.5rem;
-  padding: .5em .85em;
-  font: 12px/1.4 var(--chrome);
-  background: linear-gradient(#f9f9f9, #e6e6e6);
-  border: 1px solid var(--edge);
-  border-radius: 3px;
-  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0, 0, 0, .12);
+  color: var(--ink);
+  background: var(--page);
+  overflow-x: hidden;
 }
 
-.breadcrumbs ol { display: flex; flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
-.breadcrumbs li + li::before { content: "›"; margin: 0 .55em; color: var(--ink-soft); }
-.breadcrumbs span { font-weight: bold; }
-
-/* Tables: a bar naming the columns above rows. The bar's type is smaller
-   than the rows', so the columns, the gap between them and the padding at
-   each side are set once per table (--cols, --col-gap, --pad-x), in units
-   that don't follow the type size, for the bar and the rows alike: every
-   label then sits over its column. */
-.threads, .w-board { --col-gap: 1rem; --pad-x: .9rem; }
-
-/* A collection's index: a thread list. A bar names the columns; each row
-   has the title (and summary) beside the date. */
-.threads { --cols: minmax(0, 1fr) 10rem; }
-.threads li, .threads-head {
-  display: grid;
-  grid-template-columns: var(--cols);
-  column-gap: var(--col-gap);
-  padding-inline: var(--pad-x);
-}
-.threads li { padding-block: .7em; }
-.threads li > .note { font: 12px/1.9 var(--chrome); }
-.threads > p { margin: 0; padding: .7em var(--pad-x); }
-
-/* Code block: its own dark container. A raised bar names the language, and
-   the code sits below it in a recessed panel. Long lines scroll inside the
-   panel. Blocks without a language have no bar. */
-.codeblock {
-  margin: 1em 0;
-  overflow: hidden;
-  overflow: clip;
-  border: 1px solid #111;
-  border-radius: 3px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+/* selected text: black on a light red, whatever colour it was (thin white
+   strokes on full red were hard to read) */
+::selection {
+  background: #ffb8b8;
+  color: #000;
   text-shadow: none;
 }
 
-.codeblock-bar {
-  --label-pad: .55em;
-  padding-inline: .8em;
-  font: bold 11px var(--chrome);
-  color: rgba(238, 238, 238, .8);
-  background: linear-gradient(#444, #2c2c2c);
-  border-bottom: 1px solid #111;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14);
-  text-shadow: 0 -1px 0 rgba(0, 0, 0, .6);
+/* only for screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.codeblock pre {
-  margin: 0;
-  padding: .85em 1em;
-  line-height: 1.5;
-  color: #e6e6e6;
-  background: linear-gradient(#1a1a1a, #222 2.5em);
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, .6);
-  scrollbar-width: thin;
-  scrollbar-color: #555 transparent;
+:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+
+p { margin: 0; }
+
+.bold, strong, b { font-family: "font2", monospace; font-weight: 400; }
+em, i { font-style: normal; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+.gray, .label { color: var(--gray); }
+
+a { color: inherit; text-decoration: none; }
+.content a { transition: color .15s; }
+.content a:hover { color: var(--accent); }
+/* links in text: a faint underline, and a red one that draws across it,
+   left to right, when pointed at */
+.content :is(p, li, td, blockquote) a:not(.footnote-ref, .footnote-back) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-decoration-color: #bbb;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 100% / 0 1px;
+  transition: color .15s, background-size .3s var(--ease-out), text-decoration-color .15s;
+}
+.content :is(p, li, td, blockquote) a:not(.footnote-ref, .footnote-back):hover {
+  background-size: 100% 1px;
+  text-decoration-color: transparent;
 }
 
-/* A post, as the first post of a forum thread: a bar with the date and a
-   permalink, then the body, with its footnotes at the end. */
-.forum-post { container-type: inline-size; }
-.forum-post-bar { display: flex; justify-content: space-between; gap: 1em; }
+/* ------------------------------------------------------------- layout */
 
-/* flow-root: a long last note stays inside the box */
-/* flow-root: the body grows to hold its notes (see `.note-room`) */
-.forum-post-body { display: flow-root; padding: 1rem 1.25rem 1.25rem; background: #fafafa; }
-.forum-post-body > :first-child { margin-top: 0; }
-
-/* Margin notes (`^[…]` in Markdown): a small number in the text and the
-   note beside it. The numbers are CSS counters, counted down the page. The
-   post box is a container, which keeps counters from crossing into it, so
-   they start inside: on the post's body (or the page, without a post box).
-   By default (on phones, and on pages without a notes column) a note is an
-   indented aside just below the line it belongs to. */
-.pane-right, .forum-post-body { counter-reset: note; }
-.note-ref { counter-increment: note; }
-.note-ref::after {
-  content: counter(note);
-  margin-left: 1px;
-  font: bold 10px/0 var(--chrome);
-  vertical-align: super;
-  color: var(--ink-soft);
+.container {
+  display: flex;
+  width: 100%;
 }
 
-.sidenote {
-  display: block;
-  margin: .4em 0 .6em 1rem;
-  padding: .15em 0 .15em .75em;
-  font: 12px/1.45 var(--chrome);
-  color: var(--ink-soft);
-  border-left: 2px solid rgba(0, 0, 0, .15);
-}
-.sidenote-text::before { content: counter(note) ". "; font-weight: bold; }
-
-.note-cover, .note-room { display: none; }
-
-/* When the post is wide enough, it gets a notes column on the right, and
-   each note floats into it beside the line it belongs to.
-
-   When notes come close together, an earlier note keeps its first line,
-   its second line fades out, and the next note starts there. How:
-
-   - Each note's float is two lines tall: a faded line and its first line.
-     The next note's float starts below it, and the text is drawn a line
-     higher than its float, so the next note's faded line lies over this
-     one's second line.
-   - Every note's text carries the column's grey as a background, clear
-     over its faded line, and an empty cover hangs from its first line down
-     the column. Notes paint in order, so each hides whatever of the
-     earlier ones runs on below its top.
-   - Beside each note is an invisible copy of it, as tall as the whole note,
-     which takes no width. It pushes nothing aside, but the post grows to
-     hold it, so there's always room to unfold a note inside the post.
-   - Hovering a note (or its number in the text) unfolds it: its text comes
-     in front of the notes after it, ending on a groove. */
-@container (min-width: 34rem) {
-  .forum-post-body {
-    --rail: 10.5rem;
-    --gutter: 1.5rem;
-    padding-right: calc(var(--rail) + var(--gutter));
-    /* the text, a groove (a dark line with a light one beside it), then
-       the column */
-    background: linear-gradient(to left,
-      var(--well-alt) var(--rail),
-      #ffffffb3 var(--rail) calc(var(--rail) + 1px),
-      rgba(0, 0, 0, .1) calc(var(--rail) + 1px) calc(var(--rail) + 2px),
-      #fafafa calc(var(--rail) + 2px));
-  }
-
-  /* quotes end where the text does, so notes inside them reach the column
-     (lists only indent on the left) */
-  .forum-post-body blockquote { margin-right: 0; }
-
-  .forum-post-body .sidenote {
-    float: right;
-    clear: right;
-    /* the faded line and the first line: all the room a note keeps */
-    height: 2lh;
-    /* the column, less .75rem each side. Its margin box is narrower than
-       nothing, so it never pushes the text aside. */
-    width: calc(var(--rail) - 1.5rem);
-    margin: 0 calc(.75rem - var(--rail) - var(--gutter)) 0 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .forum-post-body .note-cover {
-    position: relative;
-    display: block;
-    height: 0;
-  }
-
-  .forum-post-body .note-cover::before {
-    content: "";
-    position: absolute;
-    top: .2em;
-    left: 0;
-    right: 0;
-    height: 200em;
-    background: var(--well-alt);
-  }
-
-  .forum-post-body .sidenote-text {
-    /* where it falls in the float, drawn a line higher: the faded line */
-    position: relative;
-    display: block;
-    width: calc(var(--rail) - 1.5rem);
-    margin-top: calc(.2em - 1lh);
-    padding: 1lh 0 .2em;
-    background: linear-gradient(transparent, var(--well-alt) 1lh);
-  }
-
-  /* the room: a left float with no width (its margin cancels it), so it
-     pushes nothing, as tall as the note's text below its first line */
-  .forum-post-body .note-room {
-    display: block;
-    float: left;
-    width: calc(var(--rail) - 1.5rem);
-    margin-right: calc(1.5rem - var(--rail));
-    padding: .2em 0 .5em;
-    font: 12px/1.45 var(--chrome);
-    visibility: hidden;
-  }
-  .forum-post-body .note-room::before { content: "00. "; font-weight: bold; }
-
-  /* unfolded: in front of the notes after it, ending on a groove (a dark
-     line over a light one) so it doesn't run into the next note's text */
-  .forum-post-body .note-anchor:is(:hover, :focus-within) .sidenote-text {
-    z-index: 1;
-    padding-bottom: .5em;
-    box-shadow: 0 1px 0 rgba(0, 0, 0, .12), 0 2px 0 #ffffffb3;
-  }
+.menu {
+  position: fixed;
+  left: var(--shift);
+  top: 0;
+  height: 100vh;
+  padding: 15px 15px 15px 15px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  width: var(--menu-width);
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  scrollbar-width: none;
 }
 
-/* Images in margin notes: as wide as the note at most, on their own line,
-   with the same two-tone edge as bordered images (a dark line outside a
-   light one) and a slight lift. The note's invisible copy has the images
-   too, at the same size, so their room is kept. */
-:is(.sidenote, .note-room) img {
+/* the content: up to 840px wide (the text, and the margin notes' column),
+   a fixed step after the menu. With the contents column right after it,
+   the three keep together; on wide screens the room left over gathers on
+   the right, not between them. */
+.content {
+  display: flex;
+  flex-direction: column;
+  padding: 15px 15px 100px 0;
+  margin-left: calc(var(--content-left) + var(--shift));
+  box-sizing: border-box;
+  width: calc(100% - var(--content-left));
+  max-width: var(--content-width);
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------- menu */
+
+/* the name, in Geist Pixel Square, black; red when pointed at. A wave
+   runs through it on load and on hover (`waving`, set by site.js): each
+   letter steps through the five pixel styles in turn, a beat after the one
+   before, and settles back. The styles share one letter shape, so nothing
+   moves. */
+.logo {
+  display: inline-flex;
+  align-self: flex-start;
+  font: 20px/1 "pixel-square", "font", monospace;
+  text-transform: none;
+  color: var(--ink);
+  transition: color .15s;
+}
+.logo:hover, .logo:focus-visible { color: var(--accent); }
+.logo .ch { white-space: pre; }
+@keyframes wave {
+  0% { font-family: "pixel-grid"; }
+  20% { font-family: "pixel-circle"; }
+  40% { font-family: "pixel-triangle"; }
+  60% { font-family: "pixel-line"; }
+  80%, 100% { font-family: "pixel-square"; }
+}
+.logo.waving .ch { animation: wave .6s steps(1); }
+.logo.waving .ch:nth-child(2) { animation-delay: .045s; }
+.logo.waving .ch:nth-child(3) { animation-delay: .09s; }
+.logo.waving .ch:nth-child(4) { animation-delay: .135s; }
+.logo.waving .ch:nth-child(5) { animation-delay: .18s; }
+.logo.waving .ch:nth-child(6) { animation-delay: .225s; }
+.logo.waving .ch:nth-child(7) { animation-delay: .27s; }
+.logo.waving .ch:nth-child(8) { animation-delay: .315s; }
+.zero { height: 1.275em; }
+
+/* years in black; between them, a blank line */
+.menu-year { color: var(--ink); }
+.menu-year:not(:first-child) { margin-top: 1.275em; }
+
+/* an entry: the month in light grey, its title in a column of its own
+   (long titles wrap inside it), and its catalogue number at the end. The
+   one you're pointing at turns into a black block, white on black, and
+   the one you're on a red one: the block reaches 1ch
+   past the text on each side, so the text doesn't move. */
+.item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 4ch 1fr auto;
+  gap: 0 1ch;
+  margin: 0 -1ch;
+  padding: 0 1ch;
+  transition: background-color .12s, color .12s;
+}
+.item-month, .item-no { color: #767676; transition: color .12s; }
+.item-no { font-variant-numeric: tabular-nums; text-transform: uppercase; }
+.item:is(:hover, :focus-visible) { background: var(--ink); color: #fff; outline: none; }
+.item.selected { background: var(--accent); color: #fff; font-family: "font2", monospace; }
+.item:is(:hover, :focus-visible, .selected) :is(.item-month, .item-no) { color: inherit; }
+
+/* ------------------------------------------------------------- content */
+
+.label { margin-bottom: 1.275em; }
+
+/* blocks and the comments set apart by a dashed rule */
+.block + .block, .comments {
+  margin-top: 1.9em;
+  padding-top: 1.9em;
+  border-top: 1px dashed #ccc;
+}
+
+/* catalogue numbers: LG–001, in capitals, figures of even width */
+.catno {
+  color: var(--gray);
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+.content :is(h1, h2, h3, h4, h5, h6) {
+  font: inherit;
+  margin: 2.55em 0 1.275em;
+}
+.content :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.content :is(h2, h3, h4, h5, h6) { font-family: "font2", monospace; }
+.content :is(h3, h4, h5, h6) { color: var(--gray); }
+
+.content :is(p, ul, ol, blockquote, pre, .codeblock, dl) { margin: 0 0 1.275em; }
+.content :is(p, ul, ol):last-child { margin-bottom: 0; }
+
+.content :is(ul, ol) { padding-left: 2ch; }
+.content ul { list-style: none; }
+.content ul > li::before {
+  content: "-";
+  display: inline-block;
+  width: 2ch;
+  margin-left: -2ch;
+  color: var(--gray);
+}
+.content ol li::marker { color: var(--gray); }
+
+.content blockquote {
+  margin-left: 0;
+  padding-left: 2ch;
+  color: var(--gray);
+  border-left: 1px solid var(--pill);
+}
+
+.content hr { border: 0; border-top: 1px dashed #ccc; margin: 2.55em 0; }
+
+.content img {
   display: block;
   max-width: 100%;
   height: auto;
-  margin: .4em 0 .3em;
-  border-radius: 2px;
-}
-.sidenote img {
-  outline: 1px solid rgba(0, 0, 0, .25);
-  outline-offset: -1px;
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .3), 0 1px 2px rgba(0, 0, 0, .2);
+  border-radius: 3px;
 }
 
-/* pointing at either a note or its number in the text darkens the note and
-   highlights the number, so you can see which goes with which */
-.note-ref::after { padding: 0 2px; border-radius: 2px; }
-.note-anchor:is(:hover, :focus-within) .note-ref::after {
-  color: var(--ink);
-  background: rgba(0, 0, 0, .12);
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, .12);
-}
-.note-anchor:is(:hover, :focus-within) .sidenote { color: var(--ink); }
+/* lines: a list without dashes, a line per thing */
+.content ul.lines { padding: 0; }
+.content ul.lines > li::before { content: none; }
+.content ul.lines > li + li { margin-top: .6em; }
 
-/* Comments, by giscus: under the post, a well like it, headed by a bar. The
-   comments themselves are drawn by giscus in a frame, in the site's look
-   (static/giscus.css). Until it loads (or without JavaScript), the well is
-   empty but for its padding. */
-.comments { margin-top: 1.5rem; }
-/* border-box: giscus sets its container to `width: 100%` */
-.giscus {
-  box-sizing: border-box;
-  min-height: 3rem;
-  padding: .75rem 1.25rem 1rem;
-  background: #fafafa;
-}
+/* the intro's own headings would shout: the label says what it is */
+.intro :is(h1, h2) { font-family: "font2", monospace; margin-top: 0; }
 
-/* Footnotes (`[^label]` in Markdown). The reference is a small bracketed
-   number, raised, so it reads differently from a margin note's bare one. */
-.footnote-ref {
-  margin-left: 1px;
-  font: 11px/0 var(--chrome);
-  vertical-align: super;
-  text-decoration: none;
-}
-.footnote-ref:hover { text-decoration: underline; }
-
-/* the list at the end of the page, under a groove, in chrome type */
-.footnotes {
-  margin-top: 2em;
-  padding-top: .9em;
-  font: 13px/1.5 var(--chrome);
-  border-top: 1px solid rgba(0, 0, 0, .1);
-  box-shadow: inset 0 1px 0 #fff;
-}
-.footnotes ol { margin: 0; padding-left: 2em; }
-.footnotes li { margin: .3em 0; padding: .15em .4em; border-radius: 2px; }
-.footnotes li::marker { color: var(--ink-soft); }
-.footnote-back { color: var(--ink-soft); text-decoration: none; }
-.footnote-back:hover { color: var(--ink); }
-
-/* where a link lands (a footnote, or the reference it links back to) is
-   pressed into the page for a moment's notice: a recessed tint */
-.footnotes li:target, .footnote-ref:target {
-  background: rgba(0, 0, 0, .07);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
-}
-.footnote-ref:target { border-radius: 2px; }
-:is(.footnotes li, .footnote-ref) { scroll-margin-top: 1em; }
-
-/* Table of contents: a small well in the page's right-hand column. On
-   narrower screens it moves above the page. */
-.toc {
-  /* rem, not em: the offset must match the body's 2em padding exactly or it
-     shifts when the page scrolls */
-  position: sticky;
-  top: calc(2rem + 8px);
-  max-height: calc(100svh - 4rem - 16px);
-  overflow-y: auto;
-  scrollbar-width: thin;
-  font: 12px/1.35 var(--chrome);
-}
-
-.toc li { padding: .45em .8em; }
-.toc li.d3 { padding-left: 1.8em; }
-.toc li.d4 { padding-left: 2.8em; }
-.toc a { text-decoration: none; }
-.toc a:hover { text-decoration: underline; }
-
-@media (max-width: 1100px) {
-  body:has(> .toc) {
-    grid-template-columns: 250px minmax(0, 1fr);
-    grid-template-areas: "left toc" "left main";
-  }
-  .pane-left { grid-row: 1 / span 2; }
-  .toc { position: static; max-height: none; }
-}
-
-/* clicking an entry scrolls to its section; a little room above the heading */
-html { scroll-behavior: smooth; }
-.pane-right :is(h2, h3, h4)[id] { scroll-margin-top: 1em; }
-
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-}
-
-/* ------------------------------------------------------------- home */
-
-/* Home: a board of widgets, across the page's middle and right-hand
-   columns. When there's room, two columns: the main one, and a narrow side
-   one for the live things. Otherwise one, with the widgets interleaved by
-   `order` (their wrappers step aside with `display: contents`). */
-.pane-right:has(> .widgets) { max-width: none; container-type: inline-size; }
-
-.widgets { display: flex; flex-direction: column; gap: 1.25rem; }
-.widgets-main, .widgets-side, .widgets-pair { display: contents; }
-
-.w-welcome   { order: 1; }
-.w-board     { order: 2; }
-.w-listening { order: 3; }
-.w-online    { order: 4; }
-.w-activity  { order: 5; }
-.w-news      { order: 6; }
-.w-projects  { order: 7; }
-
-/* two columns exactly when posts have their table of contents beside them
-   (see the 1100px breakpoint), as wide as theirs: the main one as a post's
-   text, the side one as the table of contents, at the far right */
-@media (min-width: 1101px) {
-  .widgets {
-    display: grid;
-    grid-template-columns: minmax(0, var(--measure)) var(--rail);
-    justify-content: space-between;
-    gap: 1.25rem var(--gutter);
-    align-items: start;
-  }
-  .widgets-main, .widgets-side { display: flex; flex-direction: column; gap: 1.25rem; }
-  .widgets-pair {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-    gap: 1.25rem;
-    align-items: start;
-  }
-  .widgets-pair:empty { display: none; }
-  .widget { order: 0; }
-}
-
-/* A widget: a bar above a body, in interface type. Its width is its own,
-   so what's inside can respond to it. */
-.widget { container-type: inline-size; }
-.widget > .widget-body { font: 13px/1.45 var(--chrome); }
-.widget > .widget-body > p.note { margin: 0; padding: .55em .8em; }
-.widget .note { font-size: .92em; }
-
-/* the welcome is a post, read in the page's type */
-.w-welcome > .widget-body { padding: 1rem 1.25rem 1.1rem; font: inherit; background: #fafafa; }
-.w-welcome .intro > :first-child { margin-top: 0; }
-.w-welcome .intro > :last-child { margin-bottom: 0; }
-.sticky { font-weight: normal; color: var(--ink-soft); }
-
-/* the board index: each board, its count and its latest entry, in columns
-   under the bar's labels (see Tables). Narrow, the latest goes under the
-   rest. */
-.w-board { --cols: minmax(0, 1fr) 4rem 10rem; }
-.w-board > .widget-bar, .board > li {
-  display: grid;
-  grid-template-columns: var(--cols);
-  column-gap: var(--col-gap);
-  padding-inline: var(--pad-x);
-}
-.board > li { padding-block: .65em; align-items: center; }
-.board > li > div:first-child > a { font-weight: bold; }
-.board .count, .w-board > .widget-bar > :nth-child(2) { text-align: center; }
-.board .count { font-size: 12px; }
-
-@container (max-width: 28rem) {
-  /* (on the bar and rows: a container query can't restyle the container) */
-  .w-board > .widget-bar, .board > li { --cols: minmax(0, 1fr) 4rem; }
-  .board > li { row-gap: .3em; }
-  .w-board > .widget-bar > :nth-child(3) { display: none; }
-  .board .latest { grid-column: 1 / -1; }
-}
-
-/* news: each item's date above its text */
-.news > li > .note { display: block; margin-bottom: .2em; }
-.news > li > div > :first-child { margin-top: 0; }
-.news > li > div > :last-child { margin-bottom: 0; }
-
-/* projects: like the thread list, the name with its language (and stars)
-   on the right, its description beneath */
-.proj { display: flex; justify-content: space-between; align-items: baseline; gap: 1em; }
-.proj > a { font-weight: bold; }
-.proj > .note { flex: none; text-align: right; font-size: 11px; line-height: 1.35; }
-.w-projects .rows p { margin: .25em 0 0; }
-
-/* a bar that says how much, on the right (activity, recently played) */
-:is(.w-activity, .w-listening) > .widget-bar { display: flex; justify-content: space-between; gap: 1em; }
-.bar-note { font-weight: normal; color: var(--ink-soft); }
-
-/* Activity: a column per week and a square hole per day, pressed into the
-   well; a day with contributions is filled, darker the busier it was
-   (GitHub's own four levels). On narrow boards only the last half year. */
-.w-activity > .widget-body {
-  padding: 12px;
-  box-shadow: inset 0 2px 3px -1px rgba(0, 0, 0, .12);
-}
-
-/* one grid of seven rows for every day, filled a column (a week) at a
-   time: the weeks step aside, so a short last week's holes are the same
-   size as the rest */
-.pegboard {
-  display: grid;
-  grid-template-rows: repeat(7, auto);
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 3px;
-}
-
-.week { display: contents; }
-
-.peg {
-  display: block;
-  aspect-ratio: 1;
-  border-radius: 1px;
-  background: #dcdcdc;
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, .22), 0 1px 0 #fff;
-}
-.peg.pad { visibility: hidden; }
-.peg.l1 { background: #b4b4b4; }
-.peg.l2 { background: #8c8c8c; }
-.peg.l3 { background: #5f5f5f; }
-.peg.l4 { background: #333; }
-
-@container (max-width: 30rem) {
-  .week:nth-last-child(n + 27) { display: none; }
-}
-
-/* Recently played: the latest track large, its cover beside its name,
-   artist and when, on the light body like a post; the ones before it as
-   rows beneath, under a groove. */
-.np {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: .8em;
-  align-items: center;
-  padding: .75em .8em;
-  background: #fafafa;
-}
-.np + .rows {
-  border-top: 1px solid rgba(0, 0, 0, .1);
-}
-.w-listening .rows > li {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  gap: .65em;
-  align-items: center;
-  padding: .45em .8em;
-}
-.track-text { display: grid; min-width: 0; line-height: 1.35; }
-.track-text > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.track-name { font-weight: bold; }
-.np .track-name { font-size: 14px; }
-.track-now { font-weight: bold; }
-
-/* Before the tracks arrive: a skeleton, the size of the real thing, so
-   nothing moves when they do. Empty covers, and a groove pressed into the
-   well for each line of text, slowly fading in and out. The tracks then
-   fade in over it. Without JavaScript nothing would fill it, so it's
-   hidden. */
-.bone { display: block; height: 1.35em; }
-.np .bone:first-child { height: calc(14px * 1.35); }
-/* the last line (when it was played) is a note, set a little smaller */
-.bone:last-child { height: calc(.92em * 1.35); }
-.bone::before {
-  content: "";
-  display: block;
-  width: var(--w);
-  height: .7em;
-  margin-top: .33em;
-  background: #e0e0e0;
-  border-radius: 2px;
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, .12), 0 1px 0 #fff;
-}
-.bone.w1 { --w: 70%; }
-.bone.w2 { --w: 50%; }
-.bone.w3 { --w: 35%; }
-.np .bone:first-child::before { height: 9px; margin-top: 5px; }
-
-.skeleton { animation: skeleton-pulse 1.4s ease-in-out infinite alternate; }
-@keyframes skeleton-pulse { from { opacity: 1; } to { opacity: .55; } }
-
-.w-listening .widget-body > :not(.skeleton, noscript) { animation: tracks-in .35s ease-out; }
-@keyframes tracks-in { from { opacity: 0; } }
-
-@media (prefers-reduced-motion: reduce) {
-  .skeleton, .w-listening .widget-body > * { animation: none; }
-}
-
-/* the owner's time, the last line of who's online */
-.online-time b { color: var(--ink); }
-
-/* the cover sits on the well like a small print: a thin dark edge with a
-   light one inside it, and a slight lift. Without one it's an empty square
-   pressed into the well, so the rows still line up. */
-.cover {
-  position: relative;
-  width: 48px;
-  height: 48px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: linear-gradient(#ddd, #e9e9e9);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .15), 0 1px 0 #fff;
-}
-.cover:has(img) { box-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
-
-.cover.large { width: 64px; height: 64px; }
-.w-listening .rows .cover { width: 32px; height: 32px; }
-
-.cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
-
-.cover::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, .25),
-    inset 0 0 0 2px rgba(255, 255, 255, .25);
-  pointer-events: none;
-}
-
-/* Phones: one column. The profile goes above the page, as one row (name,
-   Domo, posts, buttons); the breadcrumbs say where you are and the
-   navigation goes below the page. */
-@media (max-width: 640px) {
-  body { padding: 1rem; }
-  body, body:has(> .toc) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "head" "main" "lists";
-    row-gap: 1rem;
-  }
-  body:has(> .toc) { grid-template-areas: "head" "toc" "main" "lists"; }
-  .pane-left { display: contents; }
-  .pane-head { grid-area: head; font: 13px/1.45 var(--chrome); }
-  .pane-lists { grid-area: lists; font: 13px/1.45 var(--chrome); }
-  .profile {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: .75em;
-  }
-  /* room on Domo's right for his "zzz" */
-  .profile-avatar { grid-area: 1 / 1 / 3 / 2; margin: 0 24px 0 0; }
-  .profile-name { grid-area: 1 / 2; }
-  .profile > .note { grid-area: 2 / 2; }
-  .profile-links { grid-area: 1 / 3 / 3 / 4; margin: 0; }
-
-
-  .threads { --cols: minmax(0, 1fr); }
-  .threads li { row-gap: .2em; }
-  .threads-head span + span { display: none; }
-
-}
-
-/* ------------------------------------------------------------ components */
-
-/* Status: Domo as a small pixel icon beside a message, in place of
-   something that can't be shown: knocked out when it failed to load, asleep
-   when it needs JavaScript, which is off. The no-JavaScript one is in a
-   <noscript>; what it stands in for has the class `script-only`, hidden
-   then. */
+/* a status: a pixel-art icon (Site/Pixel.lean) beside a grey line */
 .status {
   display: flex;
   align-items: center;
-  gap: .8em;
-  padding: .75em .8em;
-  font: 12px/1.45 var(--chrome);
-  color: var(--ink-soft);
+  gap: 1.5ch;
+  color: var(--gray);
 }
-.status img { flex: none; display: block; width: 24px; height: 28px; image-rendering: pixelated; }
-.status p { margin: 0; }
-.giscus .status, .rows .status { padding: 0; }
-/* a status in place of a widget's content takes the content's padding, not
-   both (the activity's pegboard has its own) */
-.widget-body:has(> .status) { padding: 0; }
-/* under a list (who's online), a groove first, like another row */
-.rows + noscript > .status {
-  border-top: 1px solid rgba(0, 0, 0, .08);
-  box-shadow: inset 0 1px 0 #ffffffb3;
-}
+.status img { flex: none; image-rendering: pixelated; }
+.content .status { margin-bottom: 1.275em; }
 
-/* loading: Domo waits, the message slowly fading in and out */
-.status-loading { animation: skeleton-pulse 1.4s ease-in-out infinite alternate; }
-@media (prefers-reduced-motion: reduce) { .status-loading { animation: none; } }
+/* a skeleton: lines of ░ with a darker wave running through them, so the
+   blocks seem to thicken (▒, ▓) as it passes */
+.skeleton > div { display: flex; flex-direction: column; }
+.shimmer {
+  width: max-content;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1.275;
+  color: transparent;
+  background: linear-gradient(90deg, #d4d4d4 35%, #5e5e5e 50%, #d4d4d4 65%) 100% 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer { to { background-position: 0 0; } }
 
 @media (scripting: none) {
   .script-only { display: none !important; }
 }
 
-/* Centred labels. Components whose text sits inside a visible edge list
-   themselves here. `text-box` trims each line box to the capitals and the
-   baseline, so the label is centred exactly, whatever the font's metrics.
-   Browsers without it fall back to `line-height: 1`. Components set their
-   padding with --label-pad and get the same height either way. */
-.button, .speech, .codeblock-bar, .site-nav-bar, .side-well-bar, .toc-bar, .threads-head, .forum-post-bar,
-.comments-bar, .widget-bar {
-  --pad-y: var(--label-pad, .6em);
-  line-height: 1;
-  padding-top: var(--pad-y);
-  padding-bottom: var(--pad-y);
+/* -------------------------------------------------------------- plates */
+
+/* A plate (see `plate` in Site/Pages.lean): a print, always upright, set
+   beside the text it opens as a newspaper sets a picture: on the left (the
+   right is the margin notes' column), with the text running down its
+   right. Shown as a 1-bit dither at its own size (240px wide), its credit
+   always under it; pointing at it brings in the scan over the dither, once
+   site.js has fetched it (`ready`). The image sizes in the markup keep its
+   shape while it loads. */
+.plate {
+  float: left;
+  clear: left;
+  width: 240px;
+  margin: .2em 2.5ch 1.275em 0;
 }
-
-@supports (text-box: trim-both cap alphabetic) {
-  .button, .speech, .codeblock-bar, .site-nav-bar, .side-well-bar, .toc-bar, .threads-head, .forum-post-bar,
-  .comments-bar, .widget-bar {
-    text-box: trim-both cap alphabetic;
-    /* add back the height the trim removed */
-    --pad-y: calc(var(--label-pad, .6em) + (1em - 1cap) / 2);
-  }
-}
-
-/* Button: a raised, softly lit key. Put it on a link. It brightens on
-   hover and sinks in when pressed. */
-.button {
-  display: inline-block;
-  padding-inline: 1em;
-  color: var(--ink);
-  font: bold 13px/1 var(--chrome);
-  text-decoration: none;
-  text-shadow: var(--press);
-  background: linear-gradient(#eee, #ccc);
-  border: 1px solid #aaa;
-  border-bottom-color: #999;
-  border-radius: 3px;
-  box-shadow: inset 0 1px 0 #ffffffbf, 0 1px 2px rgba(0, 0, 0, .2);
-}
-
-.button:visited { color: var(--ink); }
-.button:hover { color: var(--ink); background: linear-gradient(#fff, #ddd); }
-
-.button:active {
-  background: linear-gradient(#c4c4c4, #d8d8d8);
-  border-color: #999;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .25);
-}
-
-/* Bordered image: a two-tone edge, 1px dark at the very edge with 1px light
-   just inside it, drawn over the image's outer pixels. Bright images show the
-   dark line and dark images the light one. Both lines are inset shadows on one
-   overlay, sharing one radius, so they stay together at any zoom. A soft
-   shadow lifts the image slightly, like the button. The image scales down to
-   fit and never stretches. */
-.bordered {
+.plate-frame {
   position: relative;
   display: block;
-  width: fit-content;
-  max-width: 100%;
+  overflow: hidden;
   border-radius: 3px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .22);
 }
-
-.bordered img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  border-radius: inherit;
-}
-
-.bordered::after {
+.plate-frame::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, .3),
-    inset 0 0 0 2px rgba(255, 255, 255, .3);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08);
   pointer-events: none;
 }
+.content .plate img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0;
+}
+.plate-dither { image-rendering: pixelated; }
+.content .plate .plate-scan {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity .35s var(--ease-out);
+}
+.plate.ready:is(:hover, :focus-within) .plate-scan { opacity: 1; }
+.plate-credit { margin-top: .6em; color: var(--gray); }
 
-/* Pixel Domo, the mark in the top-left. His frames (open, shut, wide,
-   sleep) are stacked, and only the right one shows:
-   - arriving: he says his line (the bubble), his mouth flapping, then stops
-   - after 30 seconds: he falls asleep, with a slowly blinking "zzz"
-   - hover: he wakes and opens wide; moving away restarts the 30 seconds
-   - press: he chomps shut on the cursor until it's released
-   Hard cuts between frames, no easing. */
-.domo {
+/* code blocks and rules beside a plate keep their own box beside it,
+   instead of their background running under the picture. Lists and quotes
+   start below it: their indents would break beside it, and the margin
+   notes they hold would be swallowed by a box of their own. Footnotes and
+   later sections start below it too. */
+.post-body > :is(.codeblock, pre, hr) { display: flow-root; }
+.post-body > :is(ul, ol, blockquote) { clear: left; }
+.post-body > .footnotes, .comments, .block + .block { clear: both; }
+
+/* on narrow screens there's no room beside it: the plate goes above the
+   text, at its own size */
+@media (max-width: 600px) {
+  .plate { float: none; margin: 0 0 1.275em; }
+}
+
+/* ------------------------------------------------------------- buttons */
+
+/* The site's buttons (see `button` and `toggles` in Site/Pages.lean): 18px
+   pills with 3px
+   corners, the grey text on light grey, black with white text when pointed
+   at. Plain grey on the pill is only 3.4:1, so these use the site's darker
+   one. */
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 15px;
+  align-items: center;
+  /* the toggles' pills sit behind them (z-index -1): keep them in the row */
+  isolation: isolate;
+}
+.button-row + .button-row { margin-top: 6px; }
+
+.button, .toggle {
   position: relative;
   display: inline-block;
-  width: 36px;
-  height: 42px;
-  vertical-align: top;
-  --sleep-after: 30s;
-}
-
-.domo img { position: absolute; inset: 0; display: block; }
-
-.domo .shut, .domo .wide, .domo .sleep { opacity: 0; }
-
-/* talking: the mouth flaps while the bubble shows. The open frame hides
-   exactly while the shut one shows: only one frame is ever visible, or their
-   soft shadows would stack and darken his eyes on every flap. */
-.domo .shut { animation: domo-flap .4s step-end .5s 9; }
-
-@keyframes domo-flap {
-  0%  { opacity: 1; }
-  50% { opacity: 0; }
-}
-
-@keyframes domo-unflap {
-  0%  { opacity: 0; }
-  50% { opacity: 1; }
-}
-
-/* falling asleep: swap the open frame for the sleeping one, for good */
-.domo .open  {
-  animation: domo-unflap .4s step-end .5s 9, domo-hide 0s var(--sleep-after) forwards;
-}
-.domo .sleep { animation: domo-show 0s var(--sleep-after) forwards; }
-
-@keyframes domo-hide { to { opacity: 0; } }
-@keyframes domo-show { to { opacity: 1; } }
-
-.zzz {
-  position: absolute;
-  left: calc(100% + 4px);
-  top: -6px;
-  font: bold 11px/1 var(--mono);
-  letter-spacing: 1px;
-  opacity: 0;
-  pointer-events: none;
-  animation: domo-zzz 3s step-end var(--sleep-after) infinite;
-}
-
-@keyframes domo-zzz {
-  0%  { opacity: .75; }
-  50% { opacity: .35; }
-}
-
-/* With JavaScript, site.js drives him (adding .scripted): no timers, but
-   `data-state` (talk, awake or asleep) and `data-look`, where his eyes point
-   while he's awake. His bubble shows while it's `.on`. Hover and press
-   below still win. */
-.domo .right, .domo .down, .domo .downright { opacity: 0; }
-
-.domo.scripted img, .domo.scripted .zzz, .domo.scripted .speech { animation: none; }
-.domo.scripted .open { opacity: 1; }
-.domo.scripted .speech.on { opacity: 1; }
-
-.domo.scripted[data-state="talk"]:not(:hover) .shut { animation: domo-flap .4s step-end infinite; }
-.domo.scripted[data-state="talk"]:not(:hover) .open { animation: domo-unflap .4s step-end infinite; }
-
-.domo.scripted[data-state="awake"]:is([data-look="right"], [data-look="down"], [data-look="downright"]):not(:hover) .open {
-  opacity: 0;
-}
-.domo.scripted[data-state="awake"][data-look="right"]:not(:hover) .right,
-.domo.scripted[data-state="awake"][data-look="down"]:not(:hover) .down,
-.domo.scripted[data-state="awake"][data-look="downright"]:not(:hover) .downright { opacity: 1; }
-
-.domo.scripted[data-state="asleep"]:not(:hover) .open { opacity: 0; }
-.domo.scripted[data-state="asleep"]:not(:hover) .sleep { opacity: 1; }
-.domo.scripted[data-state="asleep"]:not(:hover) .zzz { animation: domo-zzz 3s step-end infinite; }
-
-/* hover wakes him: open wide, no sleep, no zzz */
-.domo:hover .open,
-.domo:hover .shut,
-.domo:hover .sleep { animation: none; opacity: 0; }
-.domo:hover .wide { opacity: 1; }
-.domo:hover :is(.right, .down, .downright) { opacity: 0; }
-.domo:hover .zzz { animation: none; opacity: 0; }
-
-.domo:active .wide { opacity: 0; }
-.domo:active .shut { opacity: 1; }
-
-/* Speech bubble: his one line, shown once when the page loads. A light,
-   raised bubble like the button, with a little tail pointing at him. It
-   doesn't catch the mouse, so hovering still means hovering him. */
-.speech {
-  position: absolute;
-  left: calc(100% + 12px);
-  top: 6px;
+  flex: 0 0 auto;
   width: max-content;
-  max-width: 190px;
-  padding-inline: .75em;
-  font: 12px/1 var(--chrome);
-  opacity: 0;
-  pointer-events: none;
-  z-index: 2;
-  background: linear-gradient(#fff, #e9e9e9);
-  border: 1px solid #aaa;
-  border-radius: 4px;
-  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0, 0, 0, .2);
-  animation: domo-say 3.6s step-end .5s forwards;
+  height: 18px;
+  margin: 0;
+  padding: 0 3px;
+  border: none;
+  border-radius: 3px;
+  outline: none;
+  box-sizing: border-box;
+  color: var(--gray);
+  font: 10pt/16px "font", monospace;
+  text-transform: inherit;
+  text-align: center;
+  text-decoration: none;
+  appearance: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color .2s, color .2s;
 }
+.button:focus-visible, .toggle:focus-visible { outline: 1px solid var(--ink); outline-offset: 1px; }
 
-@keyframes domo-say {
-  0%   { opacity: 1; }
-  100% { opacity: 0; }
+/* the solid one: a pill, and a slow diagonal shine across it */
+.button {
+  min-width: 45px;
+  background-color: var(--pill);
+  z-index: 1;
+  overflow: hidden;
 }
-
-/* the tail: a small square, turned and half tucked behind the bubble */
-.speech::before {
+.content .button:hover { background-color: #000; color: #fff; }
+.button::before {
   content: "";
   position: absolute;
-  left: -5px;
-  top: 50%;
-  width: 8px;
-  height: 8px;
-  margin-top: -4px;
-  background: #f6f6f6;
-  border-left: 1px solid #aaa;
-  border-bottom: 1px solid #aaa;
-  transform: rotate(45deg);
+  inset: 0;
+  border-radius: inherit;
+  background-image: linear-gradient(45deg,
+    transparent 0%, transparent 38%,
+    rgba(255, 255, 255, .07) 47%, rgba(255, 255, 255, .16) 50%, rgba(255, 255, 255, .07) 53%,
+    transparent 62%, transparent 100%);
+  background-size: 220% 220%;
+  background-repeat: no-repeat;
+  background-position: -90% 50%;
+  animation: button-shine 10s linear infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+@keyframes button-shine {
+  0% { background-position: -90% 50%; }
+  100% { background-position: 190% 50%; }
+}
+
+/* olive */
+.button.olive { background-color: #4a5238; color: #e4e6dc; }
+.content .button.olive:hover { background-color: #5c6649; color: #f5f6f0; }
+.button.olive::before {
+  background-image: linear-gradient(45deg,
+    transparent 0%, transparent 38%,
+    rgba(255, 255, 255, .1) 47%, rgba(255, 255, 255, .22) 50%, rgba(255, 255, 255, .1) 53%,
+    transparent 62%, transparent 100%);
+}
+
+/* the toggle: its pill is drawn behind it, a pixel low; black while open */
+.toggle {
+  min-width: 60px;
+  background-color: transparent;
+}
+.toggle::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 1px;
+  height: 18px;
+  background-color: var(--pill);
+  border-radius: 3px;
+  pointer-events: none;
+  z-index: -1;
+  transition: background-color .2s;
+}
+.toggle:hover, .toggle[aria-expanded="true"] { color: #fff; }
+.toggle:hover::before, .toggle[aria-expanded="true"]::before { background-color: #000; }
+
+/* on phones, a bigger target than the pill */
+@media (max-width: 767px) {
+  .button::after, .toggle::after {
+    content: "";
+    position: absolute;
+    top: -13px;
+    bottom: -13px;
+    left: -3px;
+    right: -3px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* no flapping mouth or blinking zzz; he still talks and still sleeps */
-  .domo .shut { animation: none; }
-  .domo .open { animation: domo-hide 0s var(--sleep-after) forwards; }
-  .zzz { animation: domo-show 0s var(--sleep-after) forwards; }
-  .domo.scripted .shut, .domo.scripted .open { animation: none !important; }
-  .domo.scripted[data-state="asleep"]:not(:hover) .zzz { animation: none; opacity: .6; }
+  .button::before { animation: none; opacity: 0; }
+}
+
+/* a toggle's panel, under the row. Without JavaScript they all show, each
+   under its label; with it, only the open one, without. */
+.toggle-panel {
+  margin: 10px 0 30px;
+  transition: opacity .25s, translate .25s var(--ease-out);
+}
+@starting-style {
+  .toggle-panel { opacity: 0; translate: 0 4px; }
+}
+.toggle:active, .button:active { translate: 0 1px; }
+/* the toggle flashes red as it opens */
+.toggle[aria-expanded="true"]::before { animation: toggle-flash .4s; }
+@keyframes toggle-flash { from { background-color: var(--red); } }
+.toggle-panel[hidden] { display: none; }
+@media (scripting: enabled) {
+  .toggle-label { display: none; }
+}
+
+/* ---------------------------------------------------------------- code */
+
+.content :is(code, pre) { font-family: "font2", monospace; text-transform: none; }
+.content :not(pre) > code {
+  padding: 0 3px;
+  background: var(--pill);
+  border-radius: 3px;
+}
+
+.codeblock { position: relative; border-radius: 3px; background: var(--pill); }
+
+/* the colours (Site/Highlight.lean): keywords and numbers in a dark red,
+   strings marked in a light one, comments grey, type names heavier. All
+   pass contrast on the block's grey. */
+.content .codeblock pre { margin: 0; }
+/* code as typed: no ligatures (Geist Mono would draw => as an arrow) */
+.content :is(code, pre) { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+.codeblock .tok-k, .codeblock .tok-n { color: #c40000; }
+.codeblock .tok-s { background: #ffd9d9; border-radius: 2px; }
+.codeblock .tok-c { color: #6b6b6b; }
+.codeblock .tok-t { font-family: "font2", monospace; font-weight: 500; }
+
+/* the copy button (site.js adds it): top right, a white pill, black when
+   pointed at */
+.code-copy {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  height: 18px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 3px;
+  background: #fff;
+  color: var(--gray);
+  font: 10pt/18px "font", monospace;
+  text-transform: lowercase;
+  cursor: pointer;
+  transition: background-color .2s, color .2s;
+}
+.code-copy:hover, .code-copy:focus-visible { background: var(--ink); color: #fff; }
+.code-copy.done { background: var(--accent); color: #fff; }
+.codeblock:not(:has(.codeblock-bar)) pre { padding-right: 70px; }
+.codeblock-bar { padding: 6px 10px 0; color: var(--gray); }
+.codeblock pre, .content > pre, article > pre {
+  margin: 0;
+  padding: 8px 10px 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+/* -------------------------------------------------------------- a post */
+
+.post-title { margin-bottom: .2em !important; }
+/* An article is formal (see `post` in Site/Pages.lean): written as it is
+   written, not lowercased, its number, date and reading time on a line of
+   their own, its summary as an abstract, and its sections numbered (1, 1.1,
+   1.1.1), as in a paper. A blog post stays informal and lowercase. */
+.formal { text-transform: none; }
+.formal .post-meta { margin-top: .3em; }
+.formal .abstract { margin-top: 1.9em; max-width: 64ch; }
+.formal .abstract .label { margin-bottom: .6em; text-transform: lowercase; }
+.formal .comments .label, .formal .footnotes { text-transform: lowercase; }
+.formal .post-body { counter-reset: h2; }
+.formal .post-body h2 { counter-increment: h2; counter-reset: h3; }
+.formal .post-body h3 { counter-increment: h3; counter-reset: h4; }
+.formal .post-body h4 { counter-increment: h4; }
+.formal .post-body h2::before { content: counter(h2) "\2003"; }
+.formal .post-body h3::before { content: counter(h2) "." counter(h3) "\2003"; }
+.formal .post-body h4::before { content: counter(h2) "." counter(h3) "." counter(h4) "\2003"; }
+.formal .post-body :is(h2, h3, h4)::before { color: var(--gray); font-variant-numeric: tabular-nums; }
+
+/* the post's header, set apart from its body by a dashed rule */
+.content article > :is(.summary, .abstract, .post-meta:has(+ .post-body), .post-title:has(+ .post-body)) {
+  margin-bottom: 1.9em !important;
+  padding-bottom: 1.9em;
+  border-bottom: 1px dashed #ccc;
+}
+
+/* Margin notes (`^[…]` in Markdown): a small number in the text and the
+   note just below the line, indented, in grey. With room, they sit in a
+   column to the right of the text. The numbers are CSS counters. */
+.post-body, .content > article { counter-reset: note; }
+.note-ref { counter-increment: note; }
+.note-ref::after {
+  content: counter(note);
+  font-size: .75em;
+  vertical-align: super;
+  line-height: 0;
+  color: var(--gray);
+}
+.sidenote {
+  display: block;
+  margin: .4em 0 .6em 2ch;
+  font-size: inherit;
+  color: var(--gray);
+}
+.sidenote-text::before { content: counter(note) " "; color: var(--ink); }
+.note-cover, .note-room { display: none; }
+.note-anchor:is(:hover, :focus-within) .sidenote { color: var(--ink); }
+.note-anchor:is(:hover, :focus-within) .note-ref::after { color: var(--ink); }
+.sidenote img { margin: .4em 0; }
+
+@media (min-width: 1000px) {
+  .post-body { padding-right: 200px; }
+  .post-body .sidenote {
+    float: right;
+    clear: right;
+    width: 170px;
+    margin: 0 -200px .6em 0;
+  }
+  .post-body blockquote { margin-right: 0; }
+}
+
+/* Footnotes (`[^label]`): a small bracketed number, raised; listed at the
+   end under a dashed line. */
+.footnote-ref {
+  font-size: .75em;
+  vertical-align: super;
+  line-height: 0;
+  color: var(--gray);
+}
+.footnote-ref:hover { color: var(--ink); }
+.footnotes {
+  margin-top: 2.55em;
+  padding-top: 1.275em;
+  border-top: 1px dashed #ccc;
+  color: var(--gray);
+}
+.footnotes ol { margin: 0; padding-left: 3ch; }
+.footnotes li { margin: .3em 0; }
+.footnote-back { color: var(--gray); }
+.footnote-back:hover { color: var(--ink); }
+:is(.footnotes li, .footnote-ref):target { color: var(--ink); animation: target-flash 1.6s ease-out; }
+@keyframes target-flash { from { background-color: var(--red-wash); } }
+:is(.footnotes li, .footnote-ref) { scroll-margin-top: 2em; }
+
+/* ------------------------------------------------------------ comments */
+
+/* border-box: giscus sets its container to `width: 100%` */
+.giscus { box-sizing: border-box; min-height: 2.55em; }
+
+/* ------------------------------------------------------------ the home */
+
+.now { margin-top: 1.275em; }
+
+.news li { display: grid; grid-template-columns: max-content 1fr; gap: 2ch; }
+.news li > div > :last-child { margin-bottom: 0; }
+
+/* recently played: track, artist, when; the one playing now in green */
+/* recently played: each track's cover beside its name, artist and when */
+.tracks .track-now { color: var(--accent); }
+.plays { margin-top: 1.275em; }
+.content ul.tracks > li.track {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: center;
+  gap: 1.5ch;
+}
+.content ul.tracks > li + li { margin-top: 8px; }
+.track-text { min-width: 0; }
+
+/* the cover: pixelated and grey (a 10×10 canvas, scaled up hard), with the
+   image itself over it, hidden; pointing at the track brings it in, in
+   colour */
+.cover {
+  position: relative;
+  display: block;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--pill);
+}
+.cover.large { width: 48px; height: 48px; }
+.cover :is(canvas, img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
+}
+.cover canvas {
+  image-rendering: pixelated;
+  filter: grayscale(1) contrast(1.1);
+  opacity: 0;
+  transition: opacity .3s;
+}
+.cover.loaded canvas { opacity: 1; }
+.cover img { opacity: 0; filter: grayscale(1); transition: opacity .25s, filter .4s; }
+.track:is(:hover, :focus-within) .cover.loaded img { opacity: 1; filter: none; }
+/* a hairline frame, so light covers don't melt into the page */
+.cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08);
+  pointer-events: none;
+}
+/* no cover (or not yet): a 1-bit dither, like a block of ░ */
+.cover-none, .skeleton .cover {
+  background: repeating-conic-gradient(#cfcfcf 0 25%, transparent 0 50%) 0 0 / 2px 2px;
+}
+.cover-none { position: absolute; inset: 0; }
+.skeleton .cover { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .45; } }
+
+/* activity: a dot per day, a column per week, darker for busier days */
+.dots {
+  display: flex;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: 1.275em;
+}
+.week { display: flex; flex-direction: column; gap: 3px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--pill); }
+.dot.pad { background: none; }
+.dot.l1 { background: #c4c4c4; }
+.dot.l2 { background: #8a8a8a; }
+.dot.l3 { background: #4a4a4a; }
+.dot.l4 { background: var(--red); }
+
+/* ---------------------------------------------------------- contents */
+
+/* The page's contents (see `contents` in Site/Pages.lean): a column right
+   after the content, mirroring the menu, its entries numbered like the menu's months,
+   with the same highlights: black when pointed at, red for the section
+   you're reading (marked by site.js). Only where there's room for it. */
+.contents {
+  position: fixed;
+  top: 0;
+  /* right after the content, not at the window's edge */
+  left: calc(var(--shift) + var(--content-left) + var(--content-width) + 20px);
+  width: 220px;
+  max-height: 100vh;
+  padding: 15px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.contents .label { margin-bottom: 1.275em; }
+.contents ol { margin: 0; padding: 0; list-style: none; }
+.contents .item { grid-template-columns: 4ch 1fr; }
+.contents .item.d1 .item-title { padding-left: 2ch; }
+@media (max-width: 1299px) {
+  .contents { display: none; }
+}
+
+/* jumping to a section leaves a little room above it */
+:is(h2, h3, h4, .block, .footnotes, .comments)[id] { scroll-margin-top: 15px; }
+html { scroll-behavior: smooth; }
+
+/* ------------------------------------------------------------- phones */
+
+@media (max-width: 767px) {
+  :root { --menu-width: 140px; --content-left: 150px; }
+  .content { padding-right: 15px; }
+}
+
+@media (max-width: 480px) {
+  /* the menu goes on top, and scrolls with the page */
+  .container { flex-direction: column; }
+  .menu {
+    position: static;
+    height: auto;
+    width: 100%;
+    padding: 15px 15px 0 25px;
+  }
+  .content {
+    margin: 0;
+    width: 100%;
+    padding: 2.55em 15px 100px 25px;
+  }
+}
+
+/* ---------------------------------------------------------- arrival */
+
+/* the page settles in: the menu, then the content's blocks, one after
+   another, each fading up a few pixels; the activity dots fill in left to
+   right */
+@keyframes rise { from { opacity: 0; translate: 0 4px; } }
+.menu > *, .content > * { animation: rise .5s var(--ease-out) both; }
+.menu > :nth-child(3) { animation-delay: .06s; }
+.content > :nth-child(1) { animation-delay: .08s; }
+.content > :nth-child(2) { animation-delay: .14s; }
+.content > :nth-child(3) { animation-delay: .2s; }
+.content > :nth-child(4) { animation-delay: .26s; }
+.content > :nth-child(5) { animation-delay: .32s; }
+.content > :nth-child(n + 6) { animation-delay: .38s; }
+
+@keyframes reveal { from { clip-path: inset(0 100% 0 0); } }
+.dots { animation: reveal 1.2s var(--ease-out) .4s both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

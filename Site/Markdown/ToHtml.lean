@@ -1,4 +1,5 @@
 import Site.Html
+import Site.Highlight
 import Site.Markdown.Ast
 import Site.Markdown.Parse
 
@@ -119,7 +120,8 @@ partial def Block.toHtml (fns : Footnotes) : Block → Html
     let (attrs, bar) := match lang with
       | some l => ([("class", s!"language-{l}")], [el "div" [("class", "codeblock-bar")] [txt l]])
       | none => ([], [])
-    el "div" [("class", "codeblock")] (bar ++ [el "pre" [] [el "code" attrs [txt body]]])
+    -- coloured at build time (see Site/Highlight.lean)
+    el "div" [("class", "codeblock")] (bar ++ [el "pre" [] [el "code" attrs (Highlight.toHtml lang body)]])
   | .quote bs => el "blockquote" [] (bs.map (Block.toHtml fns))
   | .ulist items => el "ul" [] (items.map fun xs => el "li" [] (xs.map (Inline.toHtml fns)))
   | .olist start items =>
@@ -133,7 +135,7 @@ partial def Block.toHtml (fns : Footnotes) : Block → Html
 def footnoteList (bs : List Block) (fns : Footnotes) : List Html :=
   if fns.isEmpty then [] else
   let defs := footnoteDefs bs
-  [el "section" [("class", "footnotes"), ("aria-label", "Footnotes")] [
+  [el "section" [("class", "footnotes"), ("id", "footnotes"), ("aria-label", "Footnotes")] [
     el "ol" [] <| fns.map fun (l, n) =>
       el "li" [("id", fnId l)] ((defs.lookup l |>.getD []).map (Inline.toHtml fns) ++ [
         txt " ",

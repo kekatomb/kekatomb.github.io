@@ -2,7 +2,6 @@
 title: Test post
 date: 2026-11-16
 summary: A throwaway post for checking the layout.
-domo: nom.
 ---
 
 Some text with a [link](/), some `inline code`,[^code] and enough words to
@@ -23,16 +22,15 @@ def x : Nat := 1
 
 - one
 - two, with a note inside a list^[Notes inside lists still reach the column.]
-- three, with a picture in its note^[Domo, at his own size:
-  ![Domo](/img/domo-open.svg) Images sit on their own line.]
+- three, with a longer note^[Notes can run on for a few lines, and they
+  stay in the margin beside the line they belong to.]
 
 ## Another section
 
 > A quote, to see how it sits in the post.^[And one inside a quote.]
 
-Two notes close together^[The first, and this one runs on for several lines, so the note after it has to lie over the rest of its text. Only this first line stays clear; hover it to read the whole note.] overlap.^[The second, lying over the
-rest of the first, whose text fades out behind it.] Hover either note to bring
-it to the front.
+Two notes close together^[The first, and this one runs on for several lines, so the note after it has to wait below it.] stack.^[The second, below the first.] Hover either note to
+darken it and its number.
 
 [^code]: Inline code is set in the monospace font, a little smaller.
 [^lean]: The language name in the bar comes from the code fence, here

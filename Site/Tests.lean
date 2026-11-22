@@ -2,7 +2,7 @@ import Site.Html
 import Site.Post
 import Site.Markdown.ToHtml
 import Site.Pages
-import Site.Domo
+import Site.Art
 import Site.LastFm
 import Site.Env
 import Site.GitHub
@@ -31,7 +31,7 @@ open Site Markdown
   "<p>b<a href=\"#fn-z\" class=\"footnote-ref\" aria-label=\"Footnote 1\" id=\"fnref-z\">[1]</a> " ++
   "a<a href=\"#fn-y\" class=\"footnote-ref\" aria-label=\"Footnote 2\" id=\"fnref-y\">[2]</a> " ++
   "c<a href=\"#fn-z\" class=\"footnote-ref\" aria-label=\"Footnote 1\">[1]</a></p>\n" ++
-  "<section class=\"footnotes\" aria-label=\"Footnotes\"><ol><li id=\"fn-z\">Zed\ncontinued. " ++
+  "<section class=\"footnotes\" id=\"footnotes\" aria-label=\"Footnotes\"><ol><li id=\"fn-z\">Zed\ncontinued. " ++
   "<a href=\"#fnref-z\" class=\"footnote-back\" aria-label=\"Back to the text of footnote 1\">↩</a></li>\n" ++
   "<li id=\"fn-y\">Why. " ++
   "<a href=\"#fnref-y\" class=\"footnote-back\" aria-label=\"Back to the text of footnote 2\">↩</a></li>\n" ++
@@ -47,7 +47,20 @@ open Site Markdown
 #guard render "####### seven" == "<p>####### seven</p>\n"
 #guard render "one\ntwo\n\nthree" == "<p>one\ntwo</p>\n<p>three</p>\n"
 #guard render "```lean\ndef x := 1 < 2\n```" ==
-  "<div class=\"codeblock\"><div class=\"codeblock-bar\">lean</div>\n<pre><code class=\"language-lean\">def x := 1 &lt; 2</code></pre>\n</div>\n"
+  "<div class=\"codeblock\"><div class=\"codeblock-bar\">lean</div>\n<pre><code class=\"language-lean\"><span class=\"tok-k\">def</span> x := <span class=\"tok-n\">1</span> &lt; <span class=\"tok-n\">2</span></code></pre>\n</div>\n"
+-- syntax highlighting: comments, strings (escapes and all), numbers, keywords
+-- and capitalised names; names with digits in them stay names
+def hl (lang code : String) : String := String.join ((Highlight.toHtml (some lang) code).map Html.render)
+#guard hl "lean" "-- hi\nx1 : Nat" ==
+  "<span class=\"tok-c\">-- hi</span>\nx1 : <span class=\"tok-t\">Nat</span>"
+#guard hl "lean" "/- a\nb -/ rfl" == "<span class=\"tok-c\">/- a\nb -/</span> <span class=\"tok-k\">rfl</span>"
+#guard hl "js" "const s = \"a\\\"b\"; // c" ==
+  "<span class=\"tok-k\">const</span> s = <span class=\"tok-s\">&quot;a\\&quot;b&quot;</span>; <span class=\"tok-c\">// c</span>"
+#guard hl "py" "x = 0x1F" == "x = <span class=\"tok-n\">0x1F</span>"
+#guard hl "lean" "foo? bar!" == "foo? bar!"
+-- a language it doesn't know, or none: plain
+#guard hl "brainfuck" "+[-]" == "+[-]"
+#guard String.join ((Highlight.toHtml none "def x").map Html.render) == "def x"
 #guard render "```\n# not a heading\n\n*raw*\n```" ==
   "<div class=\"codeblock\"><pre><code># not a heading\n\n*raw*</code></pre>\n</div>\n"
 #guard render "> quote\n> # head" == "<blockquote><p>quote</p>\n<h1>head</h1>\n</blockquote>\n"
@@ -124,110 +137,204 @@ def samplePost := "---\ntitle: \"Hi: there\"\ndate: 2026-11-14\n---\n# Body"
 /-! ## Layout -/
 def samplePostValue : Post :=
   { slug := "x", title := "X", date := ⟨2026, 1, 1⟩, summary := none, draft := false, body := [] }
-def sampleArticle : Post := { samplePostValue with slug := "y", title := "Y", kind := "articles" }
+def sampleArticle : Post := { samplePostValue with slug := "y", title := "Y", kind := "articles", date := ⟨2025, 11, 3⟩ }
 def sampleCtx : Pages.Ctx :=
   { blog := { Pages.blog with entries := [samplePostValue] },
     articles := { Pages.articles with entries := [sampleArticle] } }
 def blogPage := Pages.collectionPage sampleCtx sampleCtx.blog
 def homePage := Pages.home sampleCtx
 def postPage := Pages.post sampleCtx samplePostValue
-#guard (blogPage.splitOn "<link rel=\"stylesheet\" href=\"/style.css\">").length == 2
--- no RSS anywhere
-#guard [homePage, blogPage, postPage].all fun pg => (pg.splitOn "feed.xml").length == 1
--- the profile: the owner's name, their post count, and buttons for their
--- other profiles; nothing about where they are
-def profileOf (pg : String) : String :=
-  (((pg.splitOn "<section class=\"profile\" aria-label=\"About the owner\">").getD 1 "").splitOn "</section>").headD ""
-#guard ((profileOf homePage).splitOn ("<p class=\"profile-name\"><strong>lindgren</strong><br>" ++
-  "<span class=\"note\">Don&#39;t bet your life on it.</span></p>")).length == 2
-#guard ((profileOf homePage).splitOn "<p class=\"note\">Posts: 2</p>").length == 2
-#guard ((profileOf (Pages.home {})).splitOn "<p class=\"note\">Posts: 0</p>").length == 2
-#guard ((profileOf homePage).splitOn ("<a href=\"https://github.com/kekatomb\" title=\"GitHub\" class=\"button icon-button\">" ++
-  "<img src=\"/icons/github-dark.svg\" alt=\"GitHub\" width=\"14\" height=\"14\"></a>")).length == 2
--- (the time zone is only for site.js, in the script tag)
-#guard [homePage, blogPage, postPage].all fun pg =>
-  (pg.splitOn "Stockholm").length == 2 && (pg.splitOn "Location").length == 1
-#guard Html.render (Pages.borderedImage "/a.png" "alt" (some (4, 3))) ==
-  "<p><span class=\"bordered\"><img src=\"/a.png\" alt=\"alt\" width=\"4\" height=\"3\"></span></p>\n"
--- the navigation: Home and each collection, on every page.
--- The collection you're in unfolds to list its entries with their dates.
-def navSection (pg start : String) : String :=
-  (((pg.splitOn start).getD 1 "").splitOn "</nav>").headD ""
-def siteNavOf (pg : String) := navSection pg "<nav class=\"site-nav\" aria-label=\"Site\">"
-#guard [homePage, blogPage, postPage].all fun pg =>
-  ((siteNavOf pg).splitOn "<a href=\"/\"").length == 2 &&
-  ((siteNavOf pg).splitOn "/blog/\"").length == 2 && ((siteNavOf pg).splitOn "/articles/\"").length == 2
--- on home, everything is folded (the board lists the entries)
-#guard ((siteNavOf homePage).splitOn "site-nav-entries").length == 1
--- in the blog, the blog's entries unfold, and not the articles'
-#guard [blogPage, postPage].all fun pg =>
-  ((siteNavOf pg).splitOn "<ul class=\"site-nav-entries\">").length == 2 &&
-  ((siteNavOf pg).splitOn "/blog/x/\"").length == 2 &&
-  ((siteNavOf pg).splitOn "<time datetime=\"2026-01-01\">January 1st, 2026</time>").length == 2 &&
-  ((siteNavOf pg).splitOn "/articles/y/").length == 1
-#guard ((siteNavOf (Pages.collectionPage {} Pages.articles)).splitOn
-  "<p class=\"note site-nav-entries\">No articles yet.</p>").length == 2
+def notFound : String := Pages.notFoundPage sampleCtx
+def allPages := [homePage, blogPage, postPage, notFound]
+#guard allPages.all fun pg => (pg.splitOn "<link rel=\"stylesheet\" href=\"/style.css\">").length == 2
+#guard allPages.all fun pg => ["GeistMono-Thin", "GeistPixel-Square"].all fun f =>
+  (pg.splitOn s!"<link rel=\"preload\" href=\"/fonts/{f}.woff2\" as=\"font\" type=\"font/woff2\" crossorigin=\"\">").length == 2
+#guard allPages.all fun pg => (pg.splitOn "<meta name=\"description\" content=\"").length == 2
+#guard ((Pages.post sampleCtx { samplePostValue with summary := some "s" }).splitOn
+  "<meta name=\"description\" content=\"s\">").length == 2
+-- no RSS anywhere, and nothing left of the old mascot
+#guard allPages.all fun pg => (pg.splitOn "feed.xml").length == 1 && (pg.splitOn "domo").length == 1
+
+/-! ## The menu -/
+def menuOf (pg : String) : String :=
+  (((pg.splitOn "<nav class=\"menu\" aria-label=\"Site\">").getD 1 "").splitOn "</nav>").headD ""
+-- the site's name, linking home, then every entry by year, newest first
+#guard allPages.all fun pg => ((menuOf pg).splitOn "<a href=\"/\" class=\"logo\" aria-label=\"lindg.re\"").length == 2
+-- the name, a span per letter, hidden from screen readers (they get the label)
+def logoSpans : String := String.join ("lindg.re".toList.map fun c =>
+  s!"<span class=\"ch\" aria-hidden=\"true\">{c}</span>")
+#guard allPages.all fun pg => ((menuOf pg).splitOn (logoSpans ++ "</a>")).length == 2
+#guard ((menuOf blogPage).splitOn ("<div class=\"timeline-menu\"><div class=\"menu-year\">2026</div>\n" ++
+  "<a href=\"/blog/x/\" class=\"item\"><span class=\"item-month\">01</span><span class=\"item-title\">X</span><span class=\"item-no\">L001</span></a>" ++
+  "<div class=\"menu-year\">2025</div>\n" ++
+  "<a href=\"/articles/y/\" class=\"item\"><span class=\"item-month\">11</span><span class=\"item-title\">Y</span><span class=\"item-no\">D001</span></a></div>")).length == 2
+-- the entry you're on is selected; home marks the logo
+#guard (postPage.splitOn "<a href=\"/blog/x/\" class=\"item selected\" aria-current=\"page\">").length == 2
 #guard ((Pages.post sampleCtx sampleArticle).splitOn
-  "<a href=\"/articles/y/\" class=\"current\" aria-current=\"page\">Y</a>").length == 2
-#guard (homePage.splitOn "<a href=\"/\" class=\"current\" aria-current=\"page\">Home</a>").length == 2
-#guard (blogPage.splitOn "<a href=\"/blog/\" class=\"current\" aria-current=\"page\">Blog</a>").length == 2
-#guard (postPage.splitOn "<a href=\"/blog/x/\" class=\"current\" aria-current=\"page\">X</a>").length == 2
-#guard [homePage, blogPage, postPage].all fun pg => (pg.splitOn "aria-current").length == 2
--- breadcrumbs on every page but home, ending with the page itself (not a link)
-def crumbsOf (pg : String) := navSection pg "<nav class=\"breadcrumbs\" aria-label=\"Breadcrumbs\">"
-#guard (homePage.splitOn "class=\"breadcrumbs\"").length == 1
-#guard ((crumbsOf blogPage).splitOn "<li><a href=\"/\">lindg.re</a></li>").length == 2
-#guard ((crumbsOf blogPage).splitOn "<li><span>Blog</span></li>").length == 2
-#guard ((crumbsOf postPage).splitOn "<li><a href=\"/blog/\">Blog</a></li>").length == 2
-#guard ((crumbsOf postPage).splitOn "<li><span>X</span></li>").length == 2
-#guard ((crumbsOf (Pages.post sampleCtx sampleArticle)).splitOn
-  "<li><a href=\"/articles/\">Articles</a></li>").length == 2
+  "<a href=\"/articles/y/\" class=\"item selected\" aria-current=\"page\">").length == 2
+#guard (homePage.splitOn "<a href=\"/\" class=\"logo\" aria-label=\"lindg.re\" aria-current=\"page\">").length == 2
+#guard [homePage, postPage].all fun pg => (pg.splitOn "aria-current").length == 2
+#guard (blogPage.splitOn "aria-current").length == 1
+-- years group the entries in them, even several to a year
+def threeCtx : Pages.Ctx :=
+  { blog := { Pages.blog with entries := [samplePostValue, { samplePostValue with slug := "z", date := ⟨2026, 3, 1⟩ }] },
+    articles := { Pages.articles with entries := [sampleArticle] } }
+#guard ((menuOf (Pages.home threeCtx)).splitOn "menu-year").length == 3
+#guard (threeCtx.timeline.map (·.slug)) == ["z", "x", "y"]
+#guard ((menuOf (Pages.home {})).splitOn "menu-year").length == 1
+-- no links elsewhere
+#guard allPages.all fun pg => (pg.splitOn "<footer").length == 1 && (pg.splitOn "linkedin").length == 1
+#guard allPages.all fun pg => (pg.splitOn "guestbook").length == 1
+
+/-! ## Collections and posts -/
+#guard (blogPage.splitOn "<p class=\"label\">blog:</p>").length == 2
+#guard (blogPage.splitOn ("<ul class=\"lines\"><li><span class=\"catno\">LOG–001</span> <time datetime=\"2026-01-01\" class=\"gray\">01.01.26</time> " ++
+  "<a href=\"/blog/x/\">X</a></li>")).length == 2
+#guard ((Pages.collectionPage {} Pages.blog).splitOn "<p class=\"gray\">no posts yet.</p>").length == 2
+-- a post's title in bold, with its date as a code
+#guard (postPage.splitOn ("<h1 class=\"post-title\"><span class=\"bold\">X</span> " ++
+  "<time datetime=\"2026-01-01\" class=\"gray\" title=\"January 1st, 2026\">/0126</time>" ++
+  "<span class=\"gray\"> · </span><span class=\"catno\">LOG–001</span></h1>")).length == 2
+-- an article is formal: its title alone, then its number, full date and
+-- reading time, and its summary as an abstract
+def articlePage := Pages.post sampleCtx { sampleArticle with summary := some "In short." }
+#guard (articlePage.splitOn "<article class=\"formal\"><h1 class=\"post-title\"><span class=\"bold\">Y</span></h1>").length == 2
+#guard (articlePage.splitOn ("<p class=\"gray post-meta\"><span class=\"catno\">DOC–001</span> · " ++
+  "<time datetime=\"2025-11-03\">November 3rd, 2025</time> · 1 min read</p>")).length == 2
+#guard (articlePage.splitOn "<div class=\"abstract\"><p class=\"label\">abstract:</p>\n<p>In short.</p>").length == 2
+#guard (postPage.splitOn "<article class=\"informal\">").length == 2
+-- catalogue numbers: every entry, oldest first, from 1
+-- each collection its own series
+#guard sampleCtx.catalogueNo sampleArticle == 1 && sampleCtx.catalogueNo samplePostValue == 1
+#guard ((Pages.home threeCtx).splitOn "<span class=\"item-no\">L002</span>").length == 2
+#guard Pages.pad3 7 == "007" && Pages.pad3 42 == "042" && Pages.pad3 1234 == "1234"
+#guard ((Pages.post sampleCtx { samplePostValue with summary := some "s" }).splitOn
+  "<p class=\"gray summary\">s</p>").length == 2
 -- posts have giscus comments
 #guard (postPage.splitOn "<script src=\"https://giscus.app/client.js\" data-repo=\"kekatomb/kekatomb.github.io\"").length == 2
 #guard (postPage.splitOn "data-theme=\"https://lindg.re/giscus.css\"").length == 2
--- every page has the site's own script (for Domo), with the owner's time
--- zone, last in the body; only posts have another (giscus)
-def siteScript := "<script src=\"/site.js\" data-owner-tz=\"Europe/Stockholm\" defer></script>\n</body>"
-#guard [homePage, blogPage, postPage].all fun pg => (pg.splitOn siteScript).length == 2
+#guard (postPage.splitOn "<p class=\"label\">comments:</p>").length == 2
+-- while giscus loads, a skeleton (only with JavaScript; screen readers get
+-- words instead); without, a status says why there's nothing
+#guard (postPage.splitOn ("<div class=\"giscus-wait script-only\"><div class=\"skeleton script-only\">" ++
+  "<span class=\"sr-only\">loading the comments…</span><div aria-hidden=\"true\"><span class=\"shimmer\">")).length == 2
+#guard (postPage.splitOn ("<noscript><div class=\"status status-noscript\"><img src=\"/img/status-noscript.svg\" alt=\"\" " ++
+  "width=\"24\" height=\"24\"><p>turn on javascript to read and write comments.</p>")).length == 2
+-- every page has the site's own script, last in the body; only posts
+-- have another (the comments)
+def siteScript := "<script src=\"/site.js\" defer></script>\n</body>"
+#guard allPages.all fun pg => (pg.splitOn siteScript).length == 2
 #guard [homePage, blogPage].all fun pg => (pg.splitOn "<script").length == 2
 #guard (postPage.splitOn "<script").length == 3
 -- the home page's also has the Last.fm key, when there is one
 #guard ((Pages.home sampleCtx { lastfmKey := some "k" }).splitOn
-  "<script src=\"/site.js\" data-lastfm-key=\"k\" data-owner-tz=\"Europe/Stockholm\" defer></script>").length == 2
--- a post is laid out as a forum post, without a signature
-#guard (postPage.splitOn "class=\"signature\"").length == 1
-#guard (postPage.splitOn "class=\"domo\"").length == 2
--- the blog's index lists its entries as threads
-#guard (blogPage.splitOn "<div class=\"threads\">").length == 2
-#guard ((Pages.collectionPage {} Pages.blog).splitOn "No posts yet.").length == 3
+  "<script src=\"/site.js\" data-lastfm-key=\"k\" defer></script>").length == 2
 
-/-! ## Pixel Domo -/
-#guard Domo.runs "..##.###.".toList == [(2, 2), (5, 3)]
-#guard Domo.runs "##".toList == [(0, 2)]
-#guard Domo.runs "...".toList == []
--- every frame has the same size, so they stack exactly
-#guard Domo.frames.all fun (_, rows) =>
-  rows.length == 14 && rows.all (·.length == 12)
-#guard (homePage.splitOn "class=\"domo\"").length == 2
--- the left pane is on every page, with the profile
-#guard [homePage, blogPage, postPage].all fun pg =>
-  (pg.splitOn "<aside class=\"pane-left\">").length == 2 &&
-  (pg.splitOn "<section class=\"profile\"").length == 2 &&
-  (pg.splitOn "<main class=\"pane-right\">").length == 2
-#guard (homePage.splitOn "class=\"open\" alt=\"lindgren\"").length == 2
+/-! ## Buttons -/
+#guard Html.render (Pages.button "open" "/x") == "<a href=\"/x\" class=\"button\">open</a>"
+#guard Html.render (Pages.button "order" "/x" (some "olive")) == "<a href=\"/x\" class=\"button olive\">order</a>"
+def toggleHtml : String :=
+  String.join ((Pages.toggles "t" [("care", [Html.txt "wash"]), ("content", [])] [Pages.button "open" "/x"]).map Html.render)
+-- the row: leading buttons, then a toggle per panel, each naming its panel
+#guard (toggleHtml.splitOn ("<div class=\"button-row\"><a href=\"/x\" class=\"button\">open</a>" ++
+  "<button type=\"button\" class=\"toggle script-only\" aria-expanded=\"false\" aria-controls=\"t-1\">care</button>" ++
+  "<button type=\"button\" class=\"toggle script-only\" aria-expanded=\"false\" aria-controls=\"t-2\">content</button></div>")).length == 2
+-- the panels: shown in the page (site.js hides them), each under its label
+#guard (toggleHtml.splitOn ("<section class=\"toggle-panel\" id=\"t-1\" aria-label=\"care\">" ++
+  "<p class=\"label toggle-label\">care:</p>\nwash</section>")).length == 2
+-- a button's attributes still go through the allowlist
+#guard Html.render (.elem "button" [("onclick", "x"), ("type", "button")] [Html.txt "b"]) == "<button type=\"button\">b</button>"
 
-/-! ## Domo's comments -/
-def commentedPost : Post := { samplePostValue with domo := some "nom." }
--- a post's `domo:` comment goes in his bubble, hidden from screen readers
-#guard ((Pages.post sampleCtx commentedPost).splitOn
-  "<span class=\"speech\" aria-hidden=\"true\">nom.</span>").length == 2
--- no comment, no bubble
-#guard [homePage, blogPage, postPage].all fun pg => (pg.splitOn "class=\"speech\"").length == 1
-#guard (Post.parse "x" "---\ntitle: t\ndate: 2026-01-01\ndomo: hi there\n---\n").toOption.bind (·.domo)
-  == some "hi there"
-#guard (homePage.splitOn "<span class=\"zzz\" aria-hidden=\"true\">zzz</span>").length == 2
+/-! ## Pixel art -/
+#guard Pixel.runs '#' "..##.###.".toList == [(2, 2), (5, 3)]
+#guard Pixel.runs 'r' "r.rr".toList == [(0, 1), (2, 2)]
+#guard Pixel.runs '#' "...".toList == []
+-- every icon is 12×12
+#guard Pixel.statusIcons.all fun (_, rows) => rows.length == 12 && rows.all (·.length == 12)
+#guard (Pixel.svg Pixel.lockIcon).startsWith
+  "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" shape-rendering=\"crispEdges\">"
+-- the lock has no accent pixels; the broken one has some
+#guard ((Pixel.svg Pixel.lockIcon).splitOn "class=\"a\"").length == 1
+#guard ((Pixel.svg Pixel.brokenIcon).splitOn "<g class=\"a\" fill=\"#ff0000\"><rect").length == 2
 
-/-! ## Table of contents -/
+/-! ## Art -/
+def artSrc : String :=
+  "---\ntitle: \"Melencolia I\"\nartist: Albrecht Dürer\nyear: 1514\n" ++
+  "source: https://www.artic.edu/artworks/28260\nalt: \"A winged figure broods.\"\nwidth: 240\nheight: 309\n---\n"
+def melencolia : Art := (Art.parse "durer-melencolia" artSrc).toOption.get!
+#guard melencolia.title == "Melencolia I" && melencolia.year == some "1514" && melencolia.pool
+#guard (melencolia.width, melencolia.height) == (240, 309)
+#guard melencolia.credit == "Albrecht Dürer — Melencolia I, 1514"
+-- strict: unknown keys, missing or bad fields, and plain-http sources fail
+#guard (Art.parse "x" (artSrc.replace "year: 1514" "yaer: 1514")).toOption.isNone
+#guard (Art.parse "x" (artSrc.replace "width: 240" "width: wide")).toOption.isNone
+#guard (Art.parse "x" (artSrc.replace "width: 240" "width: 0")).toOption.isNone
+-- portrait only
+#guard (Art.parse "x" (artSrc.replace "width: 240" "width: 400")).toOption.isNone
+#guard (Art.parse "x" (artSrc.replace "https://" "http://")).toOption.isNone
+#guard (Art.parse "x" (artSrc.replace "alt: \"A winged figure broods.\"\n" "")).toOption.isNone
+#guard (Art.parse "Bad Slug" artSrc).toOption.isNone
+-- no year, no ", year" in the credit; out of the pool when it says so
+def goya : Art :=
+  (Art.parse "goya" ((artSrc.replace "year: 1514\n" "").replace "height: 309\n" "height: 309\npool: false\n")).toOption.get!
+#guard goya.year.isNone && !goya.pool && goya.credit == "Albrecht Dürer — Melencolia I"
+-- FNV-1a, against the published test vectors
+#guard Art.fnv1a "" == 0x811c9dc5 && Art.fnv1a "a" == 0xe40c292c && Art.fnv1a "foobar" == 0xbf9cf968
+-- picks come from the pool only, and the same key always gets the same one
+def catalog : List Art := [melencolia, goya, { melencolia with slug := "b" }, { melencolia with slug := "c" }]
+#guard (List.range 50).all fun i => ((Art.pick catalog s!"post-{i}").map (·.slug)) != some "goya"
+#guard (Art.pick catalog "x").map (·.slug) == (Art.pick catalog "x").map (·.slug)
+#guard Art.pick [goya] "x" |>.isNone
+#guard ((List.range 20).map fun i => (Art.pick catalog s!"p{i}").map (·.slug)).eraseDups.length == 3
+-- a post's `art:` line
+#guard (Post.parse "x" "---\ntitle: t\ndate: 2026-01-01\nart: goya\n---\n").toOption.bind (·.art) == some "goya"
+-- the plate: the dither (with the alt text) in a link to the museum's
+-- page, and the credit; site.js adds the scan when it's pointed at
+#guard Html.render (Pages.plate melencolia) ==
+  "<figure class=\"plate\"><a class=\"plate-frame\" href=\"https://www.artic.edu/artworks/28260\">" ++
+  "<img class=\"plate-dither\" src=\"/art/durer-melencolia-dither.png\" alt=\"A winged figure broods.\" width=\"240\" height=\"309\" fetchpriority=\"high\">" ++
+  "</a><figcaption class=\"plate-credit\">Albrecht Dürer — Melencolia I, 1514</figcaption>\n</figure>\n"
+-- on posts (picked, or named), first in the body; on home, beside the
+-- intro; on 404, Goya
+def artCtx : Pages.Ctx := { sampleCtx with art := catalog }
+#guard ((Pages.post artCtx samplePostValue).splitOn ("<div class=\"post-body\"><figure class=\"plate\">")).length == 2
+#guard ((Pages.post artCtx { samplePostValue with art := some "c" }).splitOn "src=\"/art/c-dither.png\"").length == 2
+#guard ((Pages.post sampleCtx samplePostValue).splitOn "class=\"plate\"").length == 1
+#guard ((Pages.home artCtx { plate := some melencolia }).splitOn
+  "<p class=\"label\">about:</p>\n<figure class=\"plate\">").length == 2
+#guard ((Pages.notFoundPage { sampleCtx with art := [{ goya with slug := Pages.notFoundArt }] }).splitOn
+  "src=\"/art/goya-sleep-of-reason-dither.png\"").length == 2
+
+/-! ## Contents -/
+def contentsOf (pg : String) : String :=
+  (((pg.splitOn "<nav class=\"contents\" aria-label=\"On this page\">").getD 1 "").splitOn "</nav>").headD ""
+-- home: each block, numbered, linking to it
+def homeAll : String := Pages.home sampleCtx {
+  news := [{ date := ⟨2026, 11, 14⟩, body := Markdown.parse "Hi." }], lastfmKey := some "k" }
+#guard ((contentsOf homeAll).splitOn ("<li><a href=\"#about\" class=\"item d0\"><span class=\"item-month\">01</span>" ++
+  "<span class=\"item-title\">about</span></a></li>")).length == 2
+#guard ((contentsOf homeAll).splitOn "href=\"#news\"").length == 2 && ((contentsOf homeAll).splitOn "href=\"#listening\"").length == 2
+-- a post: its sections (deeper ones marked), its footnotes, then the comments
+def tocPost : Post := { samplePostValue with body := Markdown.parse "## One\n\n### Two\n\nA note[^a].\n\n[^a]: Hi." }
+#guard ((contentsOf (Pages.post sampleCtx tocPost)).splitOn "class=\"item d").length == 5
+#guard ((contentsOf (Pages.post sampleCtx tocPost)).splitOn "<a href=\"#two\" class=\"item d1\">").length == 2
+#guard ((contentsOf (Pages.post sampleCtx tocPost)).splitOn "<a href=\"#footnotes\" class=\"item d0\"><span class=\"item-month\">03</span>").length == 2
+#guard ((contentsOf postPage).splitOn "href=\"#footnotes\"").length == 1
+#guard ((contentsOf postPage).splitOn "<a href=\"#comments\" class=\"item d0\"><span class=\"item-month\">01</span>").length == 2
+-- what it links to is there
+#guard (postPage.splitOn "<section class=\"comments\" id=\"comments\"").length == 2
+-- pages without sections have none
+#guard [blogPage, notFound].all fun pg => (pg.splitOn "class=\"contents\"").length == 1
+
+/-! ## 404 -/
+-- the page for a missing address: absolute links only, since GitHub Pages
+-- serves it at whatever address was asked for
+#guard (notFound.splitOn "<span class=\"bold\">nothing here</span>").length == 2
+#guard (notFound.splitOn "<div class=\"status status-failed\"><img src=\"/img/status-failed.svg\"").length == 2
+#guard ((notFound.splitOn "href=\"").drop 1).all fun s => s.startsWith "/" || s.startsWith "#" || s.startsWith "http"
+#guard ((notFound.splitOn "src=\"").drop 1).all fun s => s.startsWith "/" || s.startsWith "http"
+
+/-! ## Headings' ids -/
 #guard Markdown.slugify "Links, code & images" == "links-code-images"
 #guard Markdown.slugify "  --Hello--World--  " == "hello-world"
 #guard Markdown.slugify "!!!" == "section"
@@ -236,58 +343,39 @@ def commentedPost : Post := { samplePostValue with domo := some "nom." }
 def tocDoc := Markdown.parse "# Title\n\n## One\n\n### One *a*\n\n## Two\n\n## One\n\n> ## Quoted\n"
 #guard (Markdown.toHtmlWithToc tocDoc).2.map (fun e => (e.level, e.title, e.id)) ==
   [(2, "One", "one"), (3, "One a", "one-a"), (2, "Two", "two"), (2, "One", "one-2")]
--- a flat list, each entry tagged with its level
-def tocHtml : String := String.join ((Pages.toc (Markdown.toHtmlWithToc tocDoc).2).map Html.render)
-#guard (tocHtml.splitOn "<li class=\"d3\"><a href=\"#one-a\">One a</a></li>").length == 2
--- it sits after the main pane, as the page's third column
-def tocPost : Post := { samplePostValue with body := tocDoc }
-#guard ((Pages.post sampleCtx tocPost).splitOn "</main>\n<nav class=\"toc\"").length == 2
--- a page with fewer than two sections gets no table of contents
-#guard (Pages.toc [{ level := 2, title := "x", id := "x" }]).isEmpty
-#guard (postPage.splitOn "class=\"toc\"").length == 1
+#guard Markdown.searchText (Markdown.parse "# Hi\n\nSome *very*   plain^[a note] text.\n\n- one\n- two\n") ==
+  "Hi Some very plain a note text. one two"
 
-/-! ## Home: news and Last.fm -/
+/-! ## Home -/
+-- about, with the intro
+#guard (homePage.splitOn ("<main class=\"content\"><section class=\"block b-about\" id=\"about\" aria-label=\"about\">" ++
+  "<p class=\"label\">about:</p>\n<section class=\"intro\">")).length == 2
+-- news and recently played
 def homeFull : String :=
   Pages.home sampleCtx {
     news := [{ date := ⟨2026, 11, 14⟩, body := Markdown.parse "Hello *news*." }],
     lastfmKey := some "k" }
-#guard (homeFull.splitOn "<section class=\"widget w-news\"><div class=\"widget-bar\">News</div>").length == 2
+#guard (homeFull.splitOn "<section class=\"block b-news\" id=\"news\" aria-label=\"news\"><p class=\"label\">news:</p>").length == 2
 #guard (homeFull.splitOn "<p>Hello <em>news</em>.</p>").length == 2
--- recently played: written as a skeleton the size of the real thing (the
--- latest track and four rows), for site.js to fill in, with room in the bar
--- for the play count
-#guard (homeFull.splitOn ("<section class=\"widget w-listening\" aria-label=\"Recently played\">" ++
-  "<div class=\"widget-bar\"><a href=\"https://www.last.fm/user/kekatomb\">Recently played</a><span class=\"bar-note\"></span></div>\n" ++
-  "<div class=\"widget-body\"><div class=\"np skeleton script-only\" aria-hidden=\"true\"><span class=\"cover large\"></span>")).length == 2
-#guard (homeFull.splitOn "<li><span class=\"cover\"></span><span class=\"track-text\"><span class=\"bone").length == 5
--- the skeleton is only for when JavaScript can fill it; without, a status says so
-#guard (homeFull.splitOn "<div class=\"np skeleton script-only\"").length == 2
-#guard (homeFull.splitOn ("<noscript><div class=\"status status-noscript\"><img src=\"/img/status-noscript.svg\" " ++
-  "alt=\"\" width=\"24\" height=\"28\"><p>Turn on JavaScript to see what I&#39;ve been listening to.</p>")).length == 2
--- comments say so too (as does the search in the left pane)
-#guard (postPage.splitOn "<noscript><div class=\"status status-noscript\">").length == 3
-#guard (postPage.splitOn "Turn on JavaScript to read and write comments.").length == 2
--- while giscus loads, a status says so (only with JavaScript)
-#guard (postPage.splitOn ("<div class=\"giscus-wait script-only\"><div class=\"status status-loading\">" ++
-  "<img src=\"/img/status-loading.svg\"")).length == 2
--- who's online says what it would show with JavaScript
-#guard (homePage.splitOn "Turn on JavaScript to see what&#39;s playing, your visits and the time here.").length == 2
--- the status icons: Domo knocked out and asleep, at the same size as each other
-#guard Domo.statusIcons.all fun (_, rows) => rows.length == 14 && rows.all (·.length == 12)
-#guard (Domo.svg Domo.koFrame Domo.statusScale).startsWith
-  "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 28\" width=\"24\" height=\"28\""
--- the owner's time is a line in who's online, hidden until site.js sets it
-#guard (homePage.splitOn "<li class=\"online-time note\" hidden=\"\"></li>").length == 2
-#guard (homePage.splitOn "w-clock").length == 1
--- no news, and no Last.fm key: neither section appears
-#guard (homePage.splitOn "News").length == 1 && (homePage.splitOn "Recently played").length == 1
+-- recently played: a skeleton the shape of the list for site.js to fill in
+-- (five tracks, the first with a larger cover), and without JavaScript a
+-- status says why it's empty
+#guard (homeFull.splitOn "<ul class=\"lines tracks skeleton script-only\" aria-hidden=\"true\">").length == 2
+#guard (homeFull.splitOn "<li class=\"track\">").length == 6
+#guard (homeFull.splitOn "<span class=\"cover large\">").length == 2
+#guard (homeFull.splitOn ("<span class=\"shimmer\">" ++ String.ofList (List.replicate 18 '░') ++ "</span>")).length == 2
+#guard (homeFull.splitOn ("<noscript><div class=\"status status-noscript\"><img src=\"/img/status-noscript.svg\"")).length == 2
+#guard (homeFull.splitOn "<p>turn on javascript to see what I&#39;ve been listening to.</p>").length == 2
+#guard (homeFull.splitOn "<a href=\"https://www.last.fm/user/kekatomb\">last.fm</a>").length == 2
+-- no news, and no Last.fm key: neither appears
+#guard (homePage.splitOn "b-news").length == 1 && (homePage.splitOn "b-listening").length == 1
 
 /-! ## .env files -/
 #guard Env.parse "# comment\n\nLASTFM_API_KEY=abc123\n" == [("LASTFM_API_KEY", "abc123")]
 #guard Env.parse "export A = \"x y\"\r\nB='z'\nnot a pair\n=nothing\n" == [("A", "x y"), ("B", "z")]
 #guard Env.parse "URL=https://x?a=b" == [("URL", "https://x?a=b")]
 
-/-! ## Home: intro, GitHub and buttons -/
+/-! ## Home: GitHub -/
 def restJson : String :=
   "[{\"name\":\"lean\",\"html_url\":\"https://github.com/kekatomb/lean\",\"owner\":{\"login\":\"kekatomb\"}," ++
   "\"fork\":false,\"archived\":false,\"pushed_at\":\"2026-09-06T14:29:13Z\",\"description\":\"d\",\"language\":\"Lean\",\"stargazers_count\":2}," ++
@@ -335,34 +423,16 @@ def nowText (rs : List GitHub.Repo) : String := String.join ((Pages.nowLine rs).
 #guard ((nowText ((manyRepos "kekalutions").take 1)).splitOn "Lately I&#39;ve been writing up solutions to ").length == 2
 #guard ((nowText ((manyRepos "kekatomb").take 3)).splitOn ", and <a href=\"u\">r2</a>.</p>").length == 2
 #guard (Pages.nowLine []).isEmpty
-#guard (homeGitHub.splitOn ("<div class=\"proj\"><a href=\"https://github.com/kekatomb/lean\">lean</a>" ++
-  "<span class=\"note\">Lean<br>3 stars</span></div>\n<p class=\"note\">d</p>")).length == 2
-#guard ((Pages.home sampleCtx { pinned := .ok [] }).splitOn "Nothing pinned yet.").length == 2
--- when fetching them failed, Projects and Activity say so; without a token
+#guard (homeGitHub.splitOn ("<li><a href=\"https://github.com/kekatomb/lean\">lean</a> " ++
+  "<span class=\"gray\">/Lean, 3 stars</span><br><span class=\"gray\">d</span></li>")).length == 2
+#guard ((Pages.home sampleCtx { pinned := .ok [] }).splitOn "nothing pinned yet.").length == 2
+-- when fetching them failed, projects and activity say so; without a token
 -- they're left out
 def homeFailed : String := Pages.home sampleCtx { pinned := .failed, contributions := .failed }
-#guard (homeFailed.splitOn "<section class=\"widget w-projects\"").length == 2
-#guard (homeFailed.splitOn "<section class=\"widget w-activity\"").length == 2
-#guard (homeFailed.splitOn "<div class=\"status status-failed\">").length == 3
-#guard (homeFailed.splitOn "Couldn&#39;t reach GitHub when this page was built.").length == 3
-#guard (homePage.splitOn "w-projects").length == 1 && (homePage.splitOn "status-failed").length == 1
-#guard (homePage.splitOn "Projects").length == 1
-
-/-! ## Home: the board -/
--- the widgets, in two columns: main, then side
-#guard (homePage.splitOn "<div class=\"widgets\"><div class=\"widgets-main\"><section class=\"widget w-welcome\">").length == 2
-#guard (homePage.splitOn "<div class=\"widgets-side\"><section class=\"widget w-online\"").length == 2
--- the welcome is the sticky post, with the intro
-#guard (homeGitHub.splitOn "<div class=\"widget-bar\"><span class=\"sticky\">Sticky:</span> Welcome</div>").length == 2
--- the board index: each collection with its count and its latest entry
-def boardOf (pg : String) : String :=
-  (((pg.splitOn "<ul class=\"rows board\">").getD 1 "").splitOn "</ul>").headD ""
-#guard ((boardOf homePage).splitOn ("<li><div><a href=\"/blog/\">Blog</a><br><span class=\"note\">Personal thoughts.</span></div>\n" ++
-  "<span class=\"count\">1</span><div class=\"latest\"><a href=\"/blog/x/\">X</a><br><span class=\"note\">" ++
-  "<time datetime=\"2026-01-01\">January 1st, 2026</time></span></div>\n</li>")).length == 2
-#guard ((boardOf (Pages.home {})).splitOn "<span class=\"count\">0</span><div class=\"latest\"><span class=\"note\">Nothing yet.</span>").length == 3
--- only the collections: projects have their own widget
-#guard ((boardOf homeGitHub).splitOn "Projects").length == 1
+#guard (homeFailed.splitOn "<section class=\"block b-projects\"").length == 2
+#guard (homeFailed.splitOn "<section class=\"block b-activity\"").length == 2
+#guard (homeFailed.splitOn "<p>couldn&#39;t reach github").length == 3
+#guard (homePage.splitOn "b-projects").length == 1 && (homePage.splitOn "status-failed").length == 1
 
 /-! ## Home: activity -/
 #guard Date.weekday ⟨2026, 11, 16⟩ == 1
@@ -380,54 +450,11 @@ def contrib : Option GitHub.Calendar := (GitHub.parseContributions contribJson).
 #guard (GitHub.parseContributions "{\"errors\":[{\"message\":\"Bad credentials\"}]}").toOption.isNone
 def homeActivity : String :=
   Pages.home sampleCtx { contributions := Pages.Fetched.ofExcept (GitHub.parseContributions contribJson) }
--- the first week starts on a Thursday: four empty holes before it
-#guard (homeActivity.splitOn ("<span class=\"week\">" ++ String.join (List.replicate 4 "<span class=\"peg pad\"></span>") ++
-  "<span class=\"peg l0\" title=\"0 contributions on November 12th, 2026\"></span>" ++
-  "<span class=\"peg l1\" title=\"1 contribution on November 13th, 2026\"></span>")).length == 2
-#guard (homeActivity.splitOn "4 contributions in the last year").length == 2
-#guard (homePage.splitOn "w-activity").length == 1
-
-/-! ## Domo's eyes -/
-#guard ["right", "down", "downright"].all fun n => (Domo.frames.map (·.1)).contains n
-#guard (homePage.splitOn "<img src=\"/img/domo-downright.svg\" class=\"downright\" alt=\"\"").length == 2
-#guard Domo.rightFrame != Domo.openFrame
-
-/-! ## The left pane: guestbook, search and links -/
-#guard (homePage.splitOn "last-visit").length == 1
--- the guestbook: in the navigation on every page, current on its own
-def guestbook : String := Pages.guestbookPage sampleCtx
-#guard [homePage, blogPage, postPage, guestbook].all fun pg =>
-  ((siteNavOf pg).splitOn "/guestbook/\"").length == 2
-#guard ((siteNavOf guestbook).splitOn
-  "<a href=\"/guestbook/\" class=\"current\" aria-current=\"page\">Guestbook</a>").length == 2
-#guard (guestbook.splitOn "<h1>Guestbook</h1>").length == 2
-#guard ((crumbsOf guestbook).splitOn "<li><span>Guestbook</span></li>").length == 2
-#guard (guestbook.splitOn "<script src=\"https://giscus.app/client.js\"").length == 2
-#guard (guestbook.splitOn "Leave a note").length == 2
-#guard ((Pages.guestbookPage sampleCtx (Markdown.parse "Say *hi*.")).splitOn "<p>Say <em>hi</em>.</p>").length == 2
--- search: hidden until site.js sets it up, over an index of every entry
-#guard (homePage.splitOn ("<section class=\"side-well search\" aria-label=\"Search\"><div class=\"side-well-bar\">Search</div>\n" ++
-  "<div class=\"side-well-body\"><div class=\"search-box script-only\" aria-hidden=\"true\">")).length == 2
-#guard (homePage.splitOn "<p>Turn on JavaScript to search the posts.</p>").length == 2
-#guard ((Lean.Json.parse (Pages.searchIndex sampleCtx)).toOption.bind (·.getArr?.toOption)).map
-  (·.toList.map fun e => (e.getObjValAs? String "url").toOption) == some [some "/blog/x/", some "/articles/y/"]
-#guard (Pages.searchIndex {}) == "[]"
--- the index has each entry's text too, plain, margin notes and all
-#guard Markdown.searchText (Markdown.parse "# Hi\n\nSome *very*   plain^[a note] text.\n\n- one\n- two\n") ==
-  "Hi Some very plain a note text. one two"
-#guard ((Pages.searchIndex sampleCtx).splitOn "\"body\":").length == 3
--- links: this site's own 88×31 button first
-#guard (homePage.splitOn ("<section class=\"side-well links\" aria-label=\"Links\">" ++
-  "<div class=\"side-well-bar\">Links</div>\n<div class=\"side-well-body\"><ul><li><a href=\"/\" " ++
-  "title=\"lindg.re: link here with this button\"><img src=\"/img/button-lindgre.svg\"")).length == 2
--- the page for a missing address: absolute links only, since GitHub Pages
--- serves it at whatever address was asked for
-def notFound : String := Pages.notFoundPage sampleCtx
-#guard (notFound.splitOn "<h1>Nothing here</h1>").length == 2
-#guard (notFound.splitOn "<div class=\"status status-failed\">").length == 2
-#guard (notFound.splitOn "href=\"/\"").length ≥ 2
-#guard ((notFound.splitOn "href=\"").drop 1).all fun s => s.startsWith "/" || s.startsWith "#" || s.startsWith "http"
-#guard ((notFound.splitOn "src=\"").drop 1).all fun s => s.startsWith "/" || s.startsWith "http"
-#guard Domo.button.startsWith "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 88 31\" width=\"88\" height=\"31\""
+-- the first week starts on a Thursday: four empty dots before it
+#guard (homeActivity.splitOn ("<span class=\"week\">" ++ String.join (List.replicate 4 "<span class=\"dot pad\"></span>") ++
+  "<span class=\"dot l0\" title=\"0 contributions on November 12th, 2026\"></span>" ++
+  "<span class=\"dot l1\" title=\"1 contribution on November 13th, 2026\"></span>")).length == 2
+#guard (homeActivity.splitOn "4 contributions in the last year.").length == 2
+#guard (homePage.splitOn "b-activity").length == 1
 
 end Site.Tests

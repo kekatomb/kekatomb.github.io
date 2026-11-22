@@ -1,24 +1,24 @@
 // The site's own JavaScript, kept small. Every page loads it, last. Without
-// it every page still works: Domo runs on his stylesheet timers, and what
-// needs JavaScript says so (a status the build writes in a <noscript>).
+// it every page still works, and what needs JavaScript says so (a status the
+// build writes in a <noscript>).
 //
-// - Domo, on every page: he remembers you (in this browser's localStorage,
-//   nowhere else), says something about it, watches the pointer, and sleeps
-//   when it's night where the owner is (`data-owner-tz` on the script tag).
 // - Recently played on the home page, from Last.fm (with the read-only key
-//   the build passes in `data-lastfm-key`). Checked every 10 seconds while
-//   the page is in view; a failed check leaves it as it was.
+//   the build passes in `data-lastfm-key`), filling in the skeleton the
+//   build writes. Each cover is shown pixelated and grey, and sharpens into
+//   colour when you point at it. Checked every 10 seconds while the page is
+//   in view; a failed check leaves it as it was.
 // - The "Lately I've been working on…" line, from GitHub's public API. The
 //   build writes a copy, which this refreshes; it mirrors `nowLine` in
 //   Site/Pages.lean and Site/GitHub.lean, so both look alike.
-// - The search in the left pane, over `/search.json`, which the build writes:
-//   titles, summaries and the posts' text, best matches first, with where in
-//   the text a match is.
-// - Comments, by giscus: "Loading the comments…" until its frame has loaded,
-//   and a failed status if it doesn't.
-// - Who's online, on the home page: what's playing, how often you've been
-//   here, whether Domo is awake, and the owner's time, as a forum's footer
-//   gives it ("All times are UTC+1. The time now is 14:32.").
+// - Code blocks: a copy button on each.
+// - Contents: the section you're reading, marked in the column on the right.
+// - Plates: the scan behind each print's dither, fetched when it's pointed
+//   at.
+// - The name in the menu: a wave through its pixel styles on load and on
+//   hover.
+// - Toggle buttons: each opens its panel, one per row at a time.
+// - Comments, by giscus: a skeleton until its frame has loaded, and a failed
+//   status if it doesn't.
 
 (() => {
   "use strict";
@@ -33,11 +33,11 @@
     return e;
   };
 
-  /** A status: Domo as a small pixel icon beside a message, in place of
-   * something that can't be shown. The same markup as `status` in
-   * Site/Pages.lean; `kind` is "failed" here (the build writes "noscript"). */
+  /** A status: a pixel-art icon beside a grey line, in place of something
+   * that can't be shown. The same markup as `status` in Site/Pages.lean;
+   * `kind` is "failed" here (the build writes "noscript"). */
   const status = (kind, message) => el("div", { class: `status status-${kind}` },
-    el("img", { src: `/img/status-${kind}.svg`, alt: "", width: "24", height: "28" }),
+    el("img", { src: `/img/status-${kind}.svg`, alt: "", width: "24", height: "24" }),
     el("p", {}, message));
 
   /** A link address from elsewhere (an API), if it's a web address; none
@@ -61,309 +61,6 @@
     return res.json();
   };
 
-  /** localStorage as JSON. It can be missing or refuse (private windows,
-   * blocked storage), so every read and write may quietly do nothing. */
-  const store = {
-    get(key, fallback) {
-      try {
-        const v = localStorage.getItem(key);
-        return v ? JSON.parse(v) : fallback;
-      } catch { return fallback; }
-    },
-    set(key, value) {
-      try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* fine */ }
-    },
-  };
-
-  /** A line of the Who's online widget (`.online-<name>`): set its contents,
-   * or hide it with none. */
-  const online = (name, parts) => {
-    const li = document.querySelector(`.online-${name}`);
-    if (!li) return;
-    if (parts) li.replaceChildren(...parts);
-    li.hidden = !parts;
-  };
-
-  // ------------------------------------------------------ the owner's time
-
-  const OWNER_TZ = script?.dataset.ownerTz || "Europe/Stockholm";
-
-  /** The owner's offset from UTC, e.g. "UTC+1" (or "UTC"). It changes with
-   * daylight saving, so it's worked out each time. */
-  const ownerOffset = () => {
-    try {
-      const name = new Intl.DateTimeFormat("en-GB", { timeZone: OWNER_TZ, timeZoneName: "shortOffset" })
-        .formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value;
-      return name ? name.replace("GMT", "UTC") : "UTC";
-    } catch {
-      return null;
-    }
-  };
-
-  /** The hour and minute where the owner is (or here, if the zone is bad). */
-  const ownerTime = () => {
-    const now = new Date();
-    try {
-      const parts = new Intl.DateTimeFormat("en-GB", {
-        timeZone: OWNER_TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-      }).formatToParts(now);
-      const get = (type) => Number(parts.find((p) => p.type === type)?.value);
-      return { hour: get("hour"), minute: get("minute") };
-    } catch {
-      return { hour: now.getHours(), minute: now.getMinutes() };
-    }
-  };
-
-  const pad2 = (n) => String(n).padStart(2, "0");
-
-  /** Night where the owner is, when Domo sleeps: midnight to seven. */
-  const ownerNight = () => ownerTime().hour < 7;
-
-  const startTime = () => {
-    let shown = "";
-    const tick = () => {
-      const { hour, minute } = ownerTime();
-      const hhmm = `${pad2(hour)}:${pad2(minute)}`;
-      if (hhmm === shown) return;
-      shown = hhmm;
-      const offset = ownerOffset();
-      online("time", [offset ? `All times are ${offset}. The time now is ` : "The time now is ",
-        el("b", {}, hhmm), "."]);
-    };
-    tick();
-    setInterval(tick, 1000);
-  };
-
-  // ------------------------------------------------------------------ Domo
-
-  // He takes over from his stylesheet timers (see `.domo.scripted` in
-  // style.css): `data-state` is talk, awake or asleep, and `data-look` where
-  // his eyes point. Hovering still wakes him and pressing still chomps, in
-  // CSS alone.
-
-  const SLEEP_AFTER = 30_000;        // ignored this long, he falls asleep
-  const NIGHT_SLEEP_AFTER = 4_000;   // ...or this long, at the owner's night
-  const IDLE_AFTER = 120_000;        // no pointer, keys or scrolling
-  const AWAY_AFTER = 30_000;         // tab hidden this long counts as leaving
-  const VISIT_GAP = 30 * 60_000;     // a new visit after this long away
-  const HEARTBEAT = 15_000;          // how often time on the site is counted
-
-  const startDomo = () => {
-    const domo = document.querySelector(".domo");
-    if (!domo) return;
-    domo.classList.add("scripted");
-
-    // the page's own line (from the build), if it has one
-    let speech = domo.querySelector(".speech");
-    const pageLine = speech?.textContent.trim() || null;
-    if (!speech) {
-      speech = el("span", { class: "speech", "aria-hidden": "true" });
-      domo.append(speech);
-    }
-
-    // ------------------------------------------------- what he remembers
-
-    const now = Date.now();
-    const prev = store.get("domo", {});
-    const mem = { visits: 0, views: 0, seconds: 0, chomps: 0, ...prev };
-    const newVisit = !prev.last || now - prev.last > VISIT_GAP;
-    if (newVisit) mem.visits += 1;
-    mem.views += 1;
-    mem.first ??= now;
-    mem.last = now;
-    mem.lastPath = location.pathname;
-    mem.lastTitle = document.title.replace(/\s+—\s+lindg\.re$/, "");
-    store.set("domo", mem);
-
-    // ------------------------------------------------- state and speech
-
-    let state = "awake";
-    let hovered = false;
-    let talking = false;
-    let next = null;          // one line waiting while he talks
-    let sleepTimer = 0;
-
-    const setState = (s) => {
-      state = s;
-      domo.dataset.state = s;
-      const status = document.querySelector(".online-domo");
-      if (status) status.textContent = s === "asleep" ? "Domo (asleep)" : "Domo (watching)";
-    };
-
-    const sleepSoon = () => {
-      clearTimeout(sleepTimer);
-      sleepTimer = setTimeout(() => {
-        if (!talking && !hovered) setState("asleep");
-      }, ownerNight() ? NIGHT_SLEEP_AFTER : SLEEP_AFTER);
-    };
-
-    /** Say a line: the bubble shows, his mouth moves, then he's quiet. A
-     * line said while he's talking waits for him to finish. */
-    const say = (text) => {
-      if (!text) return;
-      if (talking) { next = text; return; }
-      talking = true;
-      clearTimeout(sleepTimer);
-      speech.textContent = text;
-      speech.classList.add("on");
-      setState("talk");
-      setTimeout(() => {
-        speech.classList.remove("on");
-        talking = false;
-        setState("awake");
-        sleepSoon();
-        if (next) {
-          const t = next;
-          next = null;
-          setTimeout(() => say(t), 700);
-        }
-      }, Math.min(6000, 1600 + text.length * 70));
-    };
-
-    /** Once per page view, keyed by name. */
-    const said = new Set();
-    const sayOnce = (key, text) => {
-      if (said.has(key)) return;
-      said.add(key);
-      say(text);
-    };
-
-    // ------------------------------------------- what he says on arrival
-
-    const rotate = (lines) => lines[(mem.visits + mem.views) % lines.length];
-    const daysAway = prev.last ? Math.floor((now - prev.last) / 86_400_000) : 0;
-    const sameDay = prev.last && new Date(prev.last).toDateString() === new Date(now).toDateString();
-    const yourHour = new Date(now).getHours();
-
-    let arrival = null;
-    if (newVisit) {
-      if (mem.visits === 1) arrival = pageLine;              // a stranger: just the page's line
-      else if (yourHour >= 1 && yourHour < 5) arrival = "you should be asleep.";
-      else if (daysAway >= 7) arrival = `it's been ${daysAway} days. i counted.`;
-      else if (mem.visits === 2) arrival = "oh. you came back.";
-      else if (sameDay) arrival = rotate(["back already?", "again today.", "you can't stay away, can you."]);
-      else if (mem.visits % 5 === 0) arrival = `visit ${mem.visits}. i keep a list.`;
-      else arrival = rotate(["you again.", "i remember you.", "there you are.", "i waited."]);
-    } else if (pageLine) {
-      arrival = pageLine;
-    } else if (prev.lastPath === location.pathname) {
-      if (mem.views % 3 === 0) arrival = "you were just here.";
-    } else if (prev.lastTitle && mem.views % 3 === 0) {
-      arrival = `you were reading “${prev.lastTitle}”.`;
-    }
-
-    // at the owner's night he's asleep when you arrive, and says nothing
-    // until you wake him
-    if (ownerNight()) setState("asleep");
-    else {
-      setState("awake");
-      if (arrival) setTimeout(() => say(arrival), 500);
-      else sleepSoon();
-    }
-
-    const visits = mem.visits;
-    online("visits", [`You've been here ${visits} time${visits === 1 ? "" : "s"}. Domo keeps count.`]);
-
-    // ---------------------------------------------------- what he notices
-
-    let wakes = 0;
-    domo.addEventListener("pointerenter", () => {
-      hovered = true;
-      clearTimeout(sleepTimer);
-      if (state === "asleep") {
-        setState("awake");
-        if (ownerNight()) {
-          wakes += 1;
-          const { hour, minute } = ownerTime();
-          if (wakes === 1) say("…you woke me.");
-          else if (wakes === 2) say(`it's ${pad2(hour)}:${pad2(minute)} here. let me sleep.`);
-        }
-      }
-    });
-    domo.addEventListener("pointerleave", () => {
-      hovered = false;
-      sleepSoon();
-    });
-
-    // chomping him: counted, forever
-    domo.addEventListener("pointerdown", () => {
-      mem.chomps += 1;
-      store.set("domo", { ...store.get("domo", mem), chomps: mem.chomps });
-      const lines = { 5: "stop that.", 10: "i remember every one.", 25: `${mem.chomps}.`, 50: "you're not going to stop, are you." };
-      if (lines[mem.chomps]) say(lines[mem.chomps]);
-    });
-
-    let copies = 0;
-    document.addEventListener("copy", () => {
-      copies += 1;
-      if (copies === 1) say("i saw that.");
-      else if (copies === 3) say("that isn't yours.");
-    });
-
-    // his eyes follow the pointer, while he's awake (one check a frame)
-    let pointer = null;
-    let looking = false;
-    const look = () => {
-      looking = false;
-      if (!pointer) return;
-      const r = domo.getBoundingClientRect();
-      const dx = pointer.x - (r.left + r.width / 2);
-      const dy = pointer.y - (r.top + r.height / 2);
-      const right = dx > 60;
-      const down = dy > 60 && dy > dx / 3;
-      domo.dataset.look = right && down ? "downright" : right ? "right" : down ? "down" : "";
-    };
-
-    // idle: no pointer, keys or scrolling for a while
-    let idleTimer = 0;
-    const active = () => {
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        if (!document.hidden) sayOnce("idle", "…are you still there?");
-      }, IDLE_AFTER);
-      // while you move he stays awake to watch (but doesn't wake up for it)
-      if (state === "awake" && !talking) sleepSoon();
-    };
-    document.addEventListener("pointermove", (e) => {
-      pointer = { x: e.clientX, y: e.clientY };
-      if (!looking) { looking = true; requestAnimationFrame(look); }
-      active();
-    }, { passive: true });
-    document.addEventListener("keydown", active);
-    document.addEventListener("scroll", active, { passive: true });
-    active();
-
-    // leaving the tab: after a moment its title asks you back
-    const title = document.title;
-    let hiddenAt = 0;
-    let titleTimer = 0;
-    let returns = 0;
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        hiddenAt = Date.now();
-        titleTimer = setTimeout(() => { document.title = "come back."; }, 3000);
-        return;
-      }
-      clearTimeout(titleTimer);
-      document.title = title;
-      if (Date.now() - hiddenAt > AWAY_AFTER) {
-        returns += 1;
-        if (returns === 1) say("where did you go?");
-        else if (returns === 2) say("i waited.");
-      }
-    });
-
-    // time on the site, counted while the page is in view
-    setInterval(() => {
-      if (document.hidden) return;
-      const m = store.get("domo", mem);
-      m.seconds = (m.seconds || 0) + HEARTBEAT / 1000;
-      m.last = Date.now();
-      store.set("domo", m);
-      if (m.seconds >= 3600) sayOnce("hour", "you spend a lot of time here.");
-    }, HEARTBEAT);
-  };
-
   // ------------------------------------------------- Last.fm: recently played
 
   const LASTFM_USER = "kekatomb";
@@ -372,77 +69,94 @@
   const POLL_MS = 10_000;
   // the play count, every this many checks (and whenever a track arrives)
   const COUNT_EVERY = 6;
+
+  const playing = (t) => t["@attr"]?.nowplaying === "true";
+  const artistOf = (t) => t.artist?.["#text"] ?? "";
+
+  /** When a track was played, relative to now, short: "now", "4m", "2h", "3d". */
+  const ago = (now, t) => {
+    if (playing(t)) return "now";
+    const at = Number(t.date?.uts);
+    if (!at) return "";
+    const d = now - at;
+    if (d < 60) return "just now";
+    if (d < 3600) return `${Math.floor(d / 60)}m ago`;
+    if (d < 86400) return `${Math.floor(d / 3600)}h ago`;
+    return `${Math.floor(d / 86400)}d ago`;
+  };
+
   // Last.fm sends this grey star instead of a cover when a track has none.
   const PLACEHOLDER = "2a96cbd8b46e442fc41c2b86b821562f";
+  // a cover's pixels across, when pixelated
+  const PIXELS = 10;
 
-  /** The cover URL: "large" (174px) first, sharp at 64px on any screen. */
-  const pickImage = (t) => {
-    for (const size of ["large", "extralarge", "medium", "small"]) {
-      const url = (t.image || []).find((i) => i.size === size)?.["#text"];
+  /** A track's cover URL, the largest Last.fm has; none for its placeholder. */
+  const coverUrl = (t) => {
+    for (const size of ["extralarge", "large", "medium", "small"]) {
+      const url = webUrl((t.image || []).find((i) => i.size === size)?.["#text"] || "");
       if (url && !url.includes(PLACEHOLDER)) return url;
     }
     return null;
   };
 
-  const playing = (t) => t["@attr"]?.nowplaying === "true";
-  const artistOf = (t) => t.artist?.["#text"] ?? "";
-
-  /** When a track was played, relative to now. */
-  const ago = (now, t) => {
-    if (playing(t)) return "Listening now";
-    const at = Number(t.date?.uts);
-    if (!at) return "";
-    const d = now - at;
-    const unit = (n, one, many) => `${n} ${n === 1 ? one : many} ago`;
-    if (d < 60) return "Played just now";
-    if (d < 3600) return `Played ${unit(Math.floor(d / 60), "minute", "minutes")}`;
-    if (d < 86400) return `Played ${unit(Math.floor(d / 3600), "hour", "hours")}`;
-    return `Played ${unit(Math.floor(d / 86400), "day", "days")}`;
+  /** A cover, pixelated: the image drawn into a tiny canvas (`PIXELS`
+   * square) and scaled up with hard edges, grey, with the image itself over
+   * it, hidden until you point at the row (see `.cover` in style.css). A
+   * canvas from another site's image can't be read back, but it shows fine,
+   * so no CORS is needed. Without a cover, an empty square of ░. */
+  const pixelCover = (t, large) => {
+    const box = el("span", { class: large ? "cover large" : "cover" });
+    const src = coverUrl(t);
+    if (!src) { box.append(el("span", { class: "cover-none", "aria-hidden": "true" })); return box; }
+    const canvas = el("canvas", { width: String(PIXELS), height: String(PIXELS), "aria-hidden": "true" });
+    const img = el("img", { src, alt: "", loading: "lazy", decoding: "async" });
+    img.addEventListener("load", () => {
+      canvas.getContext("2d").drawImage(img, 0, 0, PIXELS, PIXELS);
+      box.classList.add("loaded");
+    }, { once: true });
+    img.addEventListener("error", () => box.replaceChildren(el("span", { class: "cover-none", "aria-hidden": "true" })), { once: true });
+    box.append(canvas, img);
+    return box;
   };
 
   const startListening = () => {
     const key = script?.dataset.lastfmKey;
-    const widget = document.querySelector(".w-listening");
-    const body = widget?.querySelector(".widget-body");
-    const plays = widget?.querySelector(".bar-note");
-    if (!key || !body) return;
+    const list = document.querySelector(".b-listening .tracks");
+    const plays = document.querySelector(".b-listening .plays");
+    if (!key || !list) return;
 
     const lastfm = (method, params = "") => getJson(
       `https://ws.audioscrobbler.com/2.0/?method=${method}&user=${LASTFM_USER}` +
       `&api_key=${encodeURIComponent(key)}&format=json${params}`);
 
-    /** A cover, as a small print on the well; an empty square without one. */
-    const cover = (t, size) => {
-      const src = pickImage(t);
-      return el("span", { class: size === 64 ? "cover large" : "cover" },
-        ...(src ? [el("img", { src, alt: "", width: String(size), height: String(size) })] : []));
-    };
-
-    /** A track's name (linked), artist and when, stacked. */
-    const text = (now, t) => el("span", { class: "track-text" },
-      outLink(t.url, { class: "track-name" }, t.name),
-      el("span", {}, artistOf(t)),
-      el("span", { class: playing(t) ? "track-when track-now" : "note track-when" }, ago(now, t)));
+    /** A track: its cover beside its name (linked), artist, and when, in
+     * grey. The first is larger. Pointing at the row sharpens the cover. */
+    const line = (now, t, i) => el("li", { class: "track" },
+      pixelCover(t, i === 0),
+      el("span", { class: "track-text" },
+        outLink(t.url, {}, t.name), " ",
+        el("span", { class: "gray" }, `/${artistOf(t)}`), el("br"),
+        el("span", { class: playing(t) ? "track-when track-now" : "gray track-when" }, ago(now, t))));
 
     let tracks = [];
     let shownKey = "";
 
     const render = (now) => {
+      list.classList.remove("skeleton");
+      list.removeAttribute("aria-hidden");
       if (!tracks.length) {
-        body.replaceChildren(el("p", { class: "note" }, "Nothing played recently."));
+        list.replaceChildren(el("li", { class: "gray" }, "nothing played recently."));
         return;
       }
-      const [latest, ...earlier] = tracks;
-      body.replaceChildren(
-        el("div", { class: "np" }, cover(latest, 64), text(now, latest)),
-        ...(earlier.length ? [el("ul", { class: "rows" },
-          ...earlier.map((t) => el("li", {}, cover(t, 32), text(now, t))))] : []));
+      list.replaceChildren(...tracks.map((t, i) => line(now, t, i)));
     };
 
     const updateCount = async () => {
       const info = await lastfm("user.getinfo");
       const n = Number(info.user?.playcount);
-      if (plays && Number.isFinite(n)) plays.textContent = `${n.toLocaleString("en")} plays`;
+      if (!plays || !Number.isFinite(n)) return;
+      const a = plays.querySelector("a");
+      plays.replaceChildren(`${n.toLocaleString("en")} plays on `, ...(a ? [a] : ["last.fm"]), ".");
     };
 
     const update = async (withCount) => {
@@ -457,23 +171,18 @@
       const freshKey = fresh.map((t) => `${t.url}|${t.date?.uts ?? "now"}`).join(" ");
       const arrived = freshKey !== shownKey;
       if (arrived) {
-        // only rebuild when something changed, so the covers don't flicker
         shownKey = freshKey;
         tracks = fresh;
         render(now);
       } else {
-        body.querySelectorAll(".track-when").forEach((n, i) => { n.textContent = ago(now, tracks[i]); });
+        list.querySelectorAll(".track-when").forEach((n, i) => { n.textContent = ago(now, tracks[i]); });
       }
-      const latest = tracks[0];
-      online("listening", latest && playing(latest)
-        ? [`${LASTFM_USER} is listening to `, outLink(latest.url, {}, latest.name), ` by ${artistOf(latest)}.`]
-        : null);
       if (arrived || withCount) await updateCount();
     };
 
     /** Check now, then every `POLL_MS` while the page is in view, and
      * straight away when it comes back. One check at a time; a failed one
-     * leaves the widget as it was. */
+     * leaves the list as it was. */
     let busy = false;
     let checks = 0;
     const check = async () => {
@@ -482,10 +191,12 @@
       try { await update(checks++ % COUNT_EVERY === 0); }
       catch (err) {
         console.warn("couldn't update recently played:", err);
-        // the first check failed: say so in place of the skeleton (the
-        // next check that works fills it in); a later failure leaves the
-        // tracks as they were
-        if (!shownKey) body.replaceChildren(status("failed", "Couldn't reach Last.fm. Trying again shortly."));
+        // the first check failed: say so in place of the placeholders (the
+        // next check that works fills it in)
+        if (!shownKey) {
+          list.classList.remove("skeleton");
+          list.replaceChildren(el("li", {}, status("failed", "couldn't reach last.fm. trying again shortly.")));
+        }
       }
       finally { busy = false; }
     };
@@ -539,109 +250,6 @@
     if (old) old.replaceWith(line); else intro.append(line);
   };
 
-  // ---------------------------------------------------------------- search
-
-  /** A query's words, lower case. */
-  const queryWords = (query) => query.toLowerCase().split(/\s+/).filter(Boolean);
-
-  /** How well an entry matches a query's words: nothing unless every word
-   * is in it somewhere (title, summary or text); otherwise more for each
-   * word in the title (most), the summary, or only the text (least). */
-  const score = (entry, words) => {
-    const title = entry.title.toLowerCase();
-    const summary = (entry.summary || "").toLowerCase();
-    const body = (entry.body || "").toLowerCase();
-    let total = 0;
-    for (const w of words) {
-      if (title.includes(w)) total += 4;
-      else if (summary.includes(w)) total += 2;
-      else if (body.includes(w)) total += 1;
-      else return 0;
-    }
-    return total;
-  };
-
-  /** Where in an entry's text a word the title and summary don't have is:
-   * about a sentence around its first one, cut at word boundaries, with
-   * "…" where it was cut. None when the title and summary have them all. */
-  const SNIPPET = 70;   // characters either side
-  const snippet = (entry, words) => {
-    const head = `${entry.title} ${entry.summary || ""}`.toLowerCase();
-    const body = entry.body || "";
-    const lower = body.toLowerCase();
-    const word = words.find((w) => !head.includes(w));
-    const at = word ? lower.indexOf(word) : -1;
-    if (at < 0) return null;
-    let from = Math.max(0, at - SNIPPET);
-    let to = Math.min(body.length, at + word.length + SNIPPET);
-    if (from > 0) from = body.indexOf(" ", from) + 1 || from;
-    if (to < body.length) to = body.lastIndexOf(" ", to) > at ? body.lastIndexOf(" ", to) : to;
-    return (from > 0 ? "…" : "") + body.slice(from, to).trim() + (to < body.length ? "…" : "");
-  };
-
-  /** Text with the query's words marked (`<mark>`), as nodes. Longer words
-   * first, so one that contains another is marked whole. */
-  const highlight = (text, words) => {
-    const pattern = [...words].sort((a, b) => b.length - a.length)
-      .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-    if (!pattern) return [text];
-    return text.split(new RegExp(`(${pattern})`, "gi"))
-      .map((part, i) => (i % 2 ? el("mark", {}, part) : part));
-  };
-
-  const SEARCH_RESULTS = 6;
-
-  const startSearch = () => {
-    const well = document.querySelector(".side-well.search");
-    const body = well?.querySelector(".side-well-body");
-    if (!body) return;
-    const input = el("input", {
-      type: "search", "aria-label": "Search posts and articles", placeholder: "Search posts…",
-      autocomplete: "off", spellcheck: "false" });
-    const results = el("ul", { class: "rows", "aria-live": "polite" });
-    results.hidden = true;
-    body.replaceChildren(el("div", { class: "search-box" }, input), results);
-
-    // the index, fetched once, the first time you reach for the box
-    let index = null;
-    const load = () => {
-      index ??= getJson("/search.json").catch((err) => {
-        console.warn("couldn't load the search index:", err);
-        index = null;
-        return null;
-      });
-      return index;
-    };
-    input.addEventListener("focus", load, { once: true });
-
-    input.addEventListener("input", async () => {
-      const query = input.value.trim();
-      if (!query) { results.replaceChildren(); results.hidden = true; return; }
-      const all = await load();
-      if (input.value.trim() !== query) return;   // you've typed on since
-      results.hidden = false;
-      if (!all) {
-        results.replaceChildren(el("li", {}, status("failed", "Couldn't load the search. Try again in a moment.")));
-        return;
-      }
-      const words = queryWords(query);
-      // best first; equally good ones stay newest first (the index's order)
-      const found = all.map((e, i) => ({ e, i, s: score(e, words) }))
-        .filter((r) => r.s > 0)
-        .sort((a, b) => b.s - a.s || a.i - b.i)
-        .map((r) => r.e);
-      results.replaceChildren(...(found.length
-        ? found.slice(0, SEARCH_RESULTS).map((e) => {
-            const excerpt = snippet(e, words);
-            return el("li", {},
-              el("a", { href: e.url }, ...highlight(e.title, words)),
-              ...(excerpt ? [el("span", { class: "search-snippet" }, ...highlight(excerpt, words))] : []),
-              el("span", { class: "note search-where" }, `${e.section}, ${e.date}`));
-          })
-        : [el("li", { class: "note" }, "No posts match.")]));
-    });
-  };
-
   // -------------------------------------------------------------- comments
 
   // giscus draws the comments in a frame; until it has loaded, the build's
@@ -660,7 +268,7 @@
     const fail = () => {
       if (done) return;
       done = true;
-      wait.replaceChildren(status("failed", "Couldn't load the comments from giscus. Reload to try again."));
+      wait.replaceChildren(status("failed", "couldn't load the comments. reload to try again."));
     };
     const loaded = () => { if (!done) { done = true; clearTimeout(frameTimer); wait.remove(); } };
     addEventListener("message", (e) => {
@@ -687,10 +295,168 @@
     }).observe(box, { childList: true, subtree: true });
   };
 
-  startDomo();
-  startSearch();
+  // --------------------------------------------------------------- toggles
+
+  // A toggle opens its panel (`aria-controls`) and closes the others opened
+  // from its row. The build shows every panel, for when this doesn't run;
+  // here they start closed. The open one's toggle is black (`aria-expanded`).
+  const startToggles = () => {
+    const toggles = [...document.querySelectorAll("button.toggle[aria-controls]")];
+    const panel = (b) => document.getElementById(b.getAttribute("aria-controls"));
+    for (const b of toggles) { const p = panel(b); if (p) p.hidden = true; }
+    const set = (b, open) => {
+      b.setAttribute("aria-expanded", String(open));
+      const p = panel(b);
+      if (p) p.hidden = !open;
+    };
+    for (const b of toggles) {
+      b.addEventListener("click", () => {
+        const open = b.getAttribute("aria-expanded") !== "true";
+        for (const other of b.parentElement.querySelectorAll("button.toggle[aria-expanded=true]")) {
+          if (other !== b) set(other, false);
+        }
+        set(b, open);
+        // an opened panel that runs off the bottom scrolls into view
+        const p = panel(b);
+        if (open && p && p.getBoundingClientRect().bottom > innerHeight) {
+          scrollBy({ top: p.getBoundingClientRect().top - 100, behavior: "smooth" });
+        }
+      });
+    }
+  };
+
+  // -------------------------------------------------------------- the name
+
+  // A wave through the name's five Geist Pixel styles (see `.logo` in
+  // style.css): once when the page loads, and whenever you point at it or
+  // tab to it. A wave always plays to the end before another can start.
+  const PIXEL_STYLES = ["pixel-grid", "pixel-circle", "pixel-triangle", "pixel-line"];
+
+  const startWordmark = () => {
+    const logo = document.querySelector(".menu .logo");
+    const last = logo?.querySelector(".ch:last-child");
+    if (!logo || !last) return;
+    const wave = () => {
+      if (logo.classList.contains("waving")) return;
+      logo.classList.add("waving");
+    };
+    last.addEventListener("animationend", () => logo.classList.remove("waving"));
+    logo.addEventListener("pointerenter", wave);
+    logo.addEventListener("focus", wave);
+    // the other styles load only when first used, so the first wave would
+    // flicker through the fallback: fetch them once the page has loaded (so
+    // they don't hold up anything else), then wave
+    const warm = () => (document.fonts
+      ? Promise.all(PIXEL_STYLES.map((f) => document.fonts.load(`20px "${f}"`))).catch(() => {})
+      : Promise.resolve()).then(wave);
+    if (document.readyState === "complete") warm();
+    else addEventListener("load", warm, { once: true });
+  };
+
+  // ---------------------------------------------------------------- plates
+
+  // A plate shows its 1-bit dither; the scan behind it is fetched the first
+  // time someone points at it (or tabs to it), and fades in once it's here
+  // (`ready`, see `.plate` in style.css). The scan's address is the
+  // dither's, without "-dither", as a .jpg (see `Art.scanUrl`).
+  const startPlates = () => {
+    for (const plate of document.querySelectorAll("figure.plate")) {
+      const frame = plate.querySelector(".plate-frame");
+      const dither = plate.querySelector(".plate-dither");
+      if (!frame || !dither) continue;
+      const fetchScan = () => {
+        if (plate.querySelector(".plate-scan")) return;
+        const scan = el("img", {
+          class: "plate-scan", alt: "", "aria-hidden": "true", decoding: "async",
+          width: dither.getAttribute("width"), height: dither.getAttribute("height"),
+          src: dither.getAttribute("src").replace(/-dither\.png$/, ".jpg"),
+        });
+        scan.addEventListener("load", () => plate.classList.add("ready"), { once: true });
+        frame.append(scan);
+      };
+      plate.addEventListener("pointerenter", fetchScan, { once: true });
+      plate.addEventListener("focusin", fetchScan, { once: true });
+    }
+  };
+
+  // -------------------------------------------------------------- contents
+
+  // The contents column marks the section you're reading: the last one
+  // whose top has reached the top of the window (give or take). Short
+  // sections near the end can never reach it, so a section you jump to by
+  // its entry stays marked until you scroll yourself.
+  const startContents = () => {
+    const links = [...document.querySelectorAll(".contents a.item")];
+    const targets = links.map((a) => document.getElementById(a.getAttribute("href").slice(1)));
+    if (!links.length || targets.some((t) => !t)) return;
+    let shown = -1;
+    let held = -1;   // a section jumped to, kept marked until you scroll
+    const show = (current) => {
+      if (current === shown) return;
+      shown = current;
+      links.forEach((a, i) => {
+        a.classList.toggle("selected", i === current);
+        if (i === current) a.setAttribute("aria-current", "location"); else a.removeAttribute("aria-current");
+      });
+    };
+    const mark = () => {
+      if (held >= 0) return show(held);
+      const line = 80;
+      let current = 0;
+      targets.forEach((t, i) => { if (t.getBoundingClientRect().top <= line) current = i; });
+      show(current);
+    };
+    const hold = (i) => { held = i; show(i); };
+    links.forEach((a, i) => a.addEventListener("click", () => hold(i)));
+    // scrolling by hand lets go of a jump (not the jump's own scrolling)
+    const letGo = () => { held = -1; };
+    addEventListener("wheel", letGo, { passive: true });
+    addEventListener("touchmove", letGo, { passive: true });
+    addEventListener("keydown", (e) => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) letGo();
+    });
+    let queued = false;
+    addEventListener("scroll", () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; mark(); });
+    }, { passive: true });
+    addEventListener("resize", mark);
+    // arriving at an address with a section in it holds that section
+    const fromHash = targets.findIndex((t) => `#${t.id}` === location.hash);
+    if (fromHash >= 0) hold(fromHash); else mark();
+  };
+
+  // ------------------------------------------------------------ code blocks
+
+  // A copy button on each code block: it copies the code as it is, and
+  // says so (or that it couldn't) for a moment.
+  const startCodeCopy = () => {
+    for (const block of document.querySelectorAll(".codeblock")) {
+      const code = block.querySelector("code");
+      if (!code || !navigator.clipboard) continue;
+      const button = el("button", { type: "button", class: "code-copy", "aria-label": "Copy the code" }, "copy");
+      let timer = 0;
+      const say = (text, done) => {
+        button.textContent = text;
+        button.classList.toggle("done", done);
+        clearTimeout(timer);
+        timer = setTimeout(() => { button.textContent = "copy"; button.classList.remove("done"); }, 1600);
+      };
+      button.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(code.textContent); say("copied", true); }
+        catch { say("couldn't", false); }
+      });
+      block.append(button);
+    }
+  };
+
+  startCodeCopy();
+  startContents();
+  startPlates();
+  startWordmark();
+  startToggles();
   startComments();
-  startTime();
   startListening();
   // a failed fetch leaves the line as the build wrote it, and says why in
   // the console
